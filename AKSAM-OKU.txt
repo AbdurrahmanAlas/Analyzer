@@ -1,0 +1,54 @@
+# Analyzer — akşam kontrol / hazır özet
+Tarih: 2026-07-12
+Adres: http://127.0.0.1:8788/
+Başlat: Analyzer-Local-Baslat.cmd  (veya Visual Studio F5)
+
+## Kâr için neye bakacaksın?
+1) Tabloda "10g" sütunu = Al / Güçlü Al  → ANA PLAN (~10 işlem günü)
+   Güncel backtest (81 hisse, skor≥85, getiri>0):
+   - isabet ~%60
+   - ortalama getiri ~+%1,4 / işlem
+   (Eski ~%85–87 iddiası az hisseyle çıkmıştı; geniş listede dürüst rakam budur.)
+2) "Bugün" (sarı) = aynı gün Tut/Sat/Güçlü Sat (sabah aldıysan kapanış uyarısı)
+3) "2-3g" = ek fikir (~%55–60) — ana plan yapma
+
+## Pazartesi rutin
+- 10:15 panel aç, Ctrl+F5
+- İstersen "Sadece katılım uygun"
+- 10g Al’lara bak → hisse detay → kendi stop’unla al
+- Gün içinde Bugün sütununu izle (~90 sn yenilenir)
+- Hafta sonu çoğu hisse Tut olabilir (normal)
+
+## Teknik durum (hazırlandı)
+- 81 hisse takip
+- Katılım profilleri 81/81 (bankalar uygun değil; diğerleri aday — resmi listeyle teyit)
+- Canlı yenileme 90 sn / önbellek 90 sn
+- Sayfa anında açılır; veri /api/dashboard/live ile dolar
+- Çelişki kuralı: gün düşüşte değilken Sat yok (10g/2-3g)
+- Backtest varsayılan: skor 85, 10 gün
+- UI kâr odaklı: 10g öncelikli anlatım
+
+## Sayfa adresleri
+- Panel: /
+- Backtest: /Backtest
+- Sinyal geçmişi: /Signals/History
+- Katılım: /Participation
+- Veri yenile: /Data/Refresh
+- Hakkında: /Privacy
+
+## Bilerek yapılmayan / gerçekçi sınır
+- Telefona push yok
+- Dakikalık scalping yok (günlük bar)
+- %100 / %80+ kısa vade garanti yok
+- Sinyal Geçmişi eski kayıt; canlı panel ayrı
+- Yatırım tavsiyesi değildir
+
+## Akşam kontrol checklist
+[ ] http://127.0.0.1:8788 açılıyor mu?
+[ ] Tablo ~81 hisse doluyor mu?
+[ ] Bugün / 10g / 2-3g sütunları görünüyor mu?
+[ ] /Backtest çalışıyor mu?
+[ ] Katılım filtresi dolu mu?
+[ ] AKSAM-OKU.txt ile bu özet uyumlu mu?
+
+Yatırım tavsiyesi değildir.

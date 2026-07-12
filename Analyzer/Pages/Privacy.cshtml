@@ -1,8 +1,42 @@
 ﻿@page
 @model PrivacyModel
 @{
-    ViewData["Title"] = "Privacy Policy";
+    ViewData["Title"] = "Hakkında";
 }
-<h1>@ViewData["Title"]</h1>
 
-<p>Use this page to detail your site's privacy policy.</p>
+<div class="mb-4">
+    <p class="text-uppercase text-muted small mb-1">Analyzer</p>
+    <h1 class="display-6 mb-2">Hakkında</h1>
+    <p class="text-muted mb-0">
+        BIST teknik analiz paneli — karar destek aracıdır, yatırım tavsiyesi değildir.
+    </p>
+</div>
+
+<div class="alert alert-warning" role="alert">
+    <strong>Önemli:</strong> Kayıp riski vardır. Sinyaller geçmiş verilere dayalı tahminlerdir; garanti kâr yoktur.
+</div>
+
+<section class="mb-4">
+    <h2 class="h5">Ne yapar?</h2>
+    <ul class="text-muted">
+        <li>@Analyzer.Application.MarketData.BistTrackedStocks.All.Count BIST hissesi · İş Yatırım fiyatları.</li>
+        <li><strong>10g Al / Güçlü Al</strong> — ana kâr planı (~10 işlem günü). Güncel ölçüm ~%60 isabet, ort. getiri pozitif.</li>
+        <li><strong>2-3g</strong> — kısa fikir; isabet benzer (~%55–60), ana plan yapma.</li>
+        <li><strong>Bugün</strong> — sabah alırsan kapanışa Tut / Sat / Güçlü Sat (çıkış uyarısı; Al üretmez).</li>
+        <li>Backtest, Veri Yenile, Sinyal Geçmişi, Katılım uygunluk (manuel aday liste).</li>
+    </ul>
+</section>
+
+<section class="mb-4">
+    <h2 class="h5">Pazartesi kısa rutin</h2>
+    <ol class="text-muted">
+        <li>10:15 panel → Ctrl+F5</li>
+        <li>10g = Al / Güçlü Al’a bak</li>
+        <li>Detay + kendi stop’un</li>
+        <li>Aynı gün çıkış için Bugün sütunu</li>
+    </ol>
+</section>
+
+<p class="text-muted small mb-0">
+    Yerel adres: <code>http://127.0.0.1:8788/</code> · Başlat: <code>Analyzer-Local-Baslat.cmd</code>
+</p>

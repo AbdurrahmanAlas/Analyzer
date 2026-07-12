@@ -1,10 +1,363 @@
 ﻿@page
 @model IndexModel
 @{
-    ViewData["Title"] = "Home page";
+    ViewData["Title"] = "BIST Analiz Paneli";
 }
 
-<div class="text-center">
-    <h1 class="display-4">Welcome</h1>
-    <p>Learn about <a href="https://learn.microsoft.com/aspnet/core">building Web apps with ASP.NET Core</a>.</p>
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <p class="text-uppercase text-muted small mb-1">Analyzer MVP</p>
+        <h1 class="display-6 mb-2">BIST Teknik Analiz ve Sinyal Paneli</h1>
+        <p class="text-muted mb-0">
+            @Analyzer.Application.MarketData.BistTrackedStocks.All.Count hisse için gerçek piyasa fiyatları (İş Yatırım) ile RSI, MACD, EMA, Bollinger, hacim ve sektör performansı hesaplanır.
+        </p>
+    </div>
+    <div class="text-end">
+        <div class="text-muted small">Son analiz</div>
+        <div class="fs-5 fw-semibold" id="analyzedAt">
+            @(Model.Dashboard.AnalyzedAt == default
+                ? DateTime.Now.ToString("dd.MM.yyyy HH:mm:ss")
+                : Model.Dashboard.AnalyzedAt.ToString("dd.MM.yyyy HH:mm:ss"))
+        </div>
+        <div class="text-muted small mt-1">
+            Veri günü: <span id="marketDataDate">@Model.Dashboard.AnalysisDate.ToString("dd.MM.yyyy")</span>
+        </div>
+        <div class="mt-2 d-flex flex-column align-items-end gap-1">
+            <span class="badge bg-warning text-dark" id="liveStatusBadge">Yükleniyor...</span>
+            <span class="text-muted small" id="nextRefreshLabel">İlk yükleme başlıyor…</span>
+            <button type="button" class="btn btn-sm btn-outline-primary" id="refreshNowBtn">Şimdi güncelle</button>
+        </div>
+    </div>
 </div>
+
+<div class="alert alert-info" role="alert" id="infoBanner">
+    <strong>Canlı panel:</strong> Şu anki kurallarla yeniden hesaplanır (Son analiz saati üstte).
+    <strong>Sinyal Geçmişi</strong> ise “Veri Yenile” ile kaydedilmiş eski anın fotoğrafıdır — aynı hisse farklı görünebilir.
+    Saatlik Al↔Sat (09:30 Al / 10:00 Sat) günlük mumla gerçekçi değildir; seans içi değişim olursa
+    aşağıdaki <strong>Bugünkü Sinyal Değişimleri</strong> saatiyle listelenir.
+</div>
+
+<div class="alert alert-danger d-none" role="alert" id="errorBanner"></div>
+
+<div class="alert alert-warning" role="alert" id="loadingBanner">
+    <div class="d-flex align-items-center gap-2">
+        <div class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></div>
+        <span>Piyasa verileri yükleniyor… Sayfa hazır; tablo birkaç saniyede dolacak.</span>
+    </div>
+</div>
+
+<form method="get" class="card shadow-sm mb-4">
+    <div class="card-body">
+        <div class="row g-3 align-items-end">
+            <div class="col-md-4">
+                <label class="form-label" asp-for="RecommendationFilter">Sinyal Filtresi</label>
+                <select class="form-select" asp-for="RecommendationFilter">
+                    <option value="">Tüm sinyaller</option>
+                    <option value="StrongBuy">Güçlü Al</option>
+                    <option value="Buy">Al</option>
+                    <option value="Hold">Tut</option>
+                    <option value="Sell">Sat</option>
+                    <option value="StrongSell">Güçlü Sat</option>
+                </select>
+            </div>
+            <div class="col-md-4">
+                <div class="form-check">
+                    <input class="form-check-input" asp-for="OnlyParticipationCompliant" />
+                    <label class="form-check-label" asp-for="OnlyParticipationCompliant">
+                        Sadece katılım uygun hisseleri göster
+                    </label>
+                </div>
+            </div>
+            <div class="col-md-4 d-flex gap-2">
+                <button type="submit" class="btn btn-primary">Filtrele</button>
+                <a class="btn btn-outline-secondary" asp-page="/Index">Temizle</a>
+            </div>
+        </div>
+    </div>
+</form>
+
+<section class="mb-4">
+    <div class="card shadow-sm border-0">
+        <div class="card-body">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <h2 class="h5 mb-0">Bugünkü Sinyal Değişimleri</h2>
+                @if (Model.IsSessionOpen)
+                {
+                    <span class="badge bg-success">BIST seansı açık (10:00–18:00)</span>
+                }
+                else
+                {
+                    <span class="badge bg-secondary">Seans dışı — değişimler seans içinde kaydedilir</span>
+                }
+            </div>
+            <p class="text-muted small mb-3">
+                Günlük teknik sinyal (RSI, MACD, EMA) nadiren saatler arasında değişir; bu normaldir.
+                Gün içi hareket için tablodaki <strong>Gün İçi</strong> sütununa bakın.
+            </p>
+            <div id="todaySignalChanges">
+                @if (Model.TodaySignalChanges.Count == 0)
+                {
+                    <div class="alert alert-light mb-0" id="noSignalChangesAlert">
+                        Bugün henüz sinyal değişimi kaydedilmedi. Seans içinde canlı takip açıkken değişimler burada listelenir.
+                    </div>
+                }
+                else
+                {
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Saat</th>
+                                    <th>Hisse</th>
+                                    <th>Önceki</th>
+                                    <th>Yeni</th>
+                                    <th class="text-end">Fiyat</th>
+                                </tr>
+                            </thead>
+                            <tbody id="todaySignalChangesBody">
+                                @foreach (var change in Model.TodaySignalChanges)
+                                {
+                                    <tr>
+                                        <td>@change.ChangedAt.ToString("HH:mm:ss")</td>
+                                        <td>
+                                            <span class="fw-semibold">@change.Symbol</span>
+                                            <div class="text-muted small">@change.Name</div>
+                                        </td>
+                                        <td>
+                                            <span class="badge bg-secondary">@change.PreviousRecommendationText</span>
+                                            <span class="text-muted small">(@change.PreviousScore)</span>
+                                        </td>
+                                        <td>
+                                            <span class="badge bg-primary">@change.NewRecommendationText</span>
+                                            <span class="text-muted small">(@change.NewScore)</span>
+                                        </td>
+                                        <td class="text-end">@change.ClosePrice.ToString("N2")</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        </div>
+    </div>
+</section>
+
+        <div class="row g-3 mb-4">
+            <div class="col-md-4">
+                <div class="card h-100 shadow-sm border-success">
+                    <div class="card-body">
+                        <div class="text-muted small">Kâr için asıl sinyal</div>
+                        <div class="fs-4 text-success fw-semibold">10g · Al / Güçlü Al</div>
+                        <div class="text-muted small">
+                            Güncel ölçüm: isabet ~%60 · ort. getiri ~+%1,4 (skor ≥85, 10 gün).
+                            <a asp-page="/Backtest/Index">Backtest</a>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-8">
+                <div class="card h-100 shadow-sm">
+                    <div class="card-body">
+                        <div class="fw-semibold mb-1">Nasıl kullan (Pazartesi planı)</div>
+                        <ol class="mb-2 small text-muted ps-3">
+                            <li>~10:15 panel aç → Ctrl+F5 → önce <strong>10g = Al / Güçlü Al</strong>.</li>
+                            <li>İstersen katılım filtresi aç. Hisse detayına bak, mantıklıysa al.</li>
+                            <li>Aynı gün çıkacaksan sarı <strong>Bugün</strong> sütununa bak (Tut / Sat / Güçlü Sat).</li>
+                            <li><strong>2-3g</strong> ek fikirdir; isabet ~%55–60 — ana plan yapma.</li>
+                            <li>Stop’u sen koy. Yatırım tavsiyesi değildir.</li>
+                        </ol>
+                        <p class="mb-0 small text-muted">
+                            Canlı yenileme ~90 sn. Sinyal geçmişi ≠ canlı panel (eski kayıt fotoğrafı).
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+<div class="row g-3 mb-4">
+    <div class="col-md-3">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <div class="text-muted small">Gösterilen Hisse</div>
+                <div class="display-6" id="statTotalCount">0</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <div class="text-muted small">Güçlü Al / Al</div>
+                <div class="display-6" id="statBuyCount">0</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <div class="text-muted small">Ortalama Skor</div>
+                <div class="display-6" id="statAvgScore">0</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <div class="text-muted small">Katılım Uygun</div>
+                <div class="display-6 text-success" id="statCompliantCount">0</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<section class="row g-3 mb-5">
+    <div class="col-lg-7">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h2 class="h5 mb-0">En İyi 10 Hisse Skoru</h2>
+                    <span class="text-muted small">0-100 puan</span>
+                </div>
+                <canvas id="topScoresChart" height="130"></canvas>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-5">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h2 class="h5 mb-0">Sektör Performansı</h2>
+                    <span class="text-muted small">Son 1 ay</span>
+                </div>
+                <canvas id="sectorPerformanceChart" height="180"></canvas>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section class="mb-5">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h2 class="h4 mb-0">Öne çıkan 10 hisse</h2>
+        <span class="text-muted small">Al / Tut öncelikli</span>
+    </div>
+
+    <div class="alert alert-info d-none" role="alert" id="emptyFilterAlert">
+        Seçili filtrelere uyan hisse bulunamadı.
+        <a class="alert-link" asp-page="/Index">Filtreleri temizle</a>.
+    </div>
+
+    <div class="row g-3" id="topOpportunitiesContainer"></div>
+</section>
+
+@section Scripts {
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script>
+        window.liveDashboardConfig = {
+            enabled: @Model.LiveRefreshEnabled.ToString().ToLowerInvariant(),
+            deferDataLoad: true,
+            intervalSeconds: @Model.LiveRefreshIntervalSeconds,
+            onlyParticipationCompliant: @Model.OnlyParticipationCompliant.ToString().ToLowerInvariant(),
+            recommendationFilter: '@(Model.RecommendationFilter?.ToString() ?? "")'
+        };
+    </script>
+    <script src="~/js/live-dashboard.js" asp-append-version="true"></script>
+    <script>
+        const topScoreLabels = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.FilteredTopOpportunities.Select(x => x.Symbol)));
+        const topScoreValues = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.FilteredTopOpportunities.Select(x => x.Score)));
+        const sectorPerformance = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(
+            Model.FilteredResults
+                .GroupBy(x => x.Sector)
+                .Select(x => new { Sector = x.Key, Performance = Math.Round(x.Average(y => y.MonthlyPerformancePercent), 2) })
+                .OrderByDescending(x => x.Performance)));
+        const sectorLabels = sectorPerformance.map(item => item.Sector);
+        const sectorValues = sectorPerformance.map(item => item.Performance);
+
+        window.topScoresChart = new Chart(document.getElementById('topScoresChart'), {
+            type: 'bar',
+            data: {
+                labels: topScoreLabels,
+                datasets: [{
+                    label: 'Skor',
+                    data: topScoreValues,
+                    backgroundColor: '#0d6efd'
+                }]
+            },
+            options: {
+                responsive: true,
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        max: 100
+                    }
+                }
+            }
+        });
+
+        window.sectorPerformanceChart = new Chart(document.getElementById('sectorPerformanceChart'), {
+            type: 'bar',
+            data: {
+                labels: sectorLabels,
+                datasets: [{
+                    label: 'Performans %',
+                    data: sectorValues,
+                    backgroundColor: sectorValues.map(value => value >= 0 ? '#198754' : '#dc3545')
+                }]
+            },
+            options: {
+                responsive: true,
+                indexAxis: 'y',
+                scales: {
+                    x: {
+                        ticks: {
+                            callback: value => `${value}%`
+                        }
+                    }
+                }
+            }
+        });
+    </script>
+}
+
+<section>
+    <div class="stocks-panel">
+        <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-2">
+            <div>
+                <h2 class="h4 mb-1">Tüm Hisseler</h2>
+                <p class="stocks-hint mb-0">
+                    Öncelik: <strong>10g Al</strong> · Sarı <strong>Bugün</strong> = aynı gün çıkış · 2-3g = düşük isabetli ek fikir.
+                </p>
+            </div>
+        </div>
+
+        <div class="table-responsive stocks-table-wrap">
+            <table class="table table-hover align-middle mb-0 stocks-table">
+                <thead>
+                    <tr>
+                        <th>Hisse</th>
+                        <th>Sektör</th>
+                        <th class="text-end">Tarih</th>
+                        <th class="text-end">Ön. Kap.</th>
+                        <th class="text-end">Yüksek</th>
+                        <th class="text-end">Düşük</th>
+                        <th class="text-end">Kapanış</th>
+                        <th>Gün İçi</th>
+                        <th class="text-end">RSI</th>
+                        <th class="text-end">1 Ay</th>
+                        <th>Katılım</th>
+                        <th class="text-end">Skor</th>
+                        <th class="text-center signal-col col-bugun">Bugün</th>
+                        <th class="text-center signal-col">10g</th>
+                        <th class="text-center signal-col">2-3g</th>
+                    </tr>
+                </thead>
+                <tbody id="stocksTableBody">
+                    <tr id="stocksLoadingRow">
+                        <td colspan="15" class="text-center text-muted py-4">
+                            Veriler yükleniyor…
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</section>

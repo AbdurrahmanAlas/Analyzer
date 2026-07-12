@@ -1,0 +1,127 @@
+@page
+@model Analyzer.Pages.Participation.IndexModel
+@{
+    ViewData["Title"] = "Katılım Listesi";
+}
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <p class="text-uppercase text-muted small mb-1">Katılım Hassasiyeti</p>
+        <h1 class="display-6 mb-2">Katılım Uygunluk Listesi</h1>
+        <p class="text-muted mb-0">
+            Takip edilen hisselerin uygunluk durumu, arındırma oranı ve kaynak notları burada gösterilir.
+        </p>
+    </div>
+    <a class="btn btn-outline-primary" asp-page="/Index" asp-route-OnlyParticipationCompliant="true">
+        Katılım Uygun Analize Git
+    </a>
+</div>
+
+<div class="alert alert-warning" role="alert">
+    Bu liste canlı endeks feed’i değildir; <strong>manuel aday profil</strong>dir (`appsettings.json`).
+    Bankalar uygun değil işaretlidir. “Katılım Uygun” = aday; resmi TKBB/fon listesi ile teyit edin.
+    Arındırma oranı girilene kadar “Oran girilmedi” görünür.
+</div>
+
+@if (Model.MissingPurificationRateCount > 0)
+{
+    <div class="alert alert-danger" role="alert">
+        <strong>@Model.MissingPurificationRateCount katılım uygun hissede arındırma oranı eksik.</strong>
+        Bu hisselerde oran resmi kaynaklardan girilene kadar ekranda "Oran girilmedi" görünür.
+    </div>
+}
+
+<div class="row g-3 mb-4">
+    <div class="col-md-3">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <div class="text-muted small">Toplam Hisse</div>
+                <div class="display-6">@Model.Stocks.Count</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <div class="text-muted small">Katılım Uygun</div>
+                <div class="display-6 text-success">@Model.Stocks.Count(x => x.Profile.IsCompliant)</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <div class="text-muted small">Uygun Değil</div>
+                <div class="display-6 text-danger">
+                    @Model.Stocks.Count(x => x.Profile.Status == Analyzer.Domain.Enums.ParticipationComplianceStatus.NonCompliant)
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <div class="text-muted small">Arındırma Eksik</div>
+                <div class="display-6 text-warning">
+                    @Model.MissingPurificationRateCount
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<section>
+    <h2 class="h4 mb-3">Tüm Hisseler</h2>
+
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>Hisse</th>
+                    <th>Sektör</th>
+                    <th>Durum</th>
+                    <th class="text-end">Arındırma Oranı</th>
+                    <th>Kaynak</th>
+                    <th>Not</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var stock in Model.Stocks)
+                {
+                    <tr>
+                        <td>
+                            <a class="fw-semibold text-decoration-none" asp-page="/Stocks/Details" asp-route-symbol="@stock.Symbol">
+                                @stock.Symbol
+                            </a>
+                            <div class="text-muted small">@stock.Name</div>
+                        </td>
+                        <td>@stock.Sector</td>
+                        <td>
+                            <span class="badge @IndexModel.GetComplianceBadge(stock.Profile.Status)">
+                                @IndexModel.GetComplianceText(stock.Profile.Status)
+                            </span>
+                        </td>
+                        <td class="text-end">
+                            @if (stock.Profile.IsCompliant && !stock.Profile.PurificationRatePercent.HasValue)
+                            {
+                                <span class="badge bg-warning text-dark">Oran eksik</span>
+                            }
+                            else
+                            {
+                                @IndexModel.GetPurificationRateText(stock.Profile.PurificationRatePercent)
+                            }
+                        </td>
+                        <td>
+                            @stock.Profile.SourceName
+                            @if (stock.Profile.SourceDate.HasValue)
+                            {
+                                <div class="text-muted small">@stock.Profile.SourceDate.Value.ToString("dd.MM.yyyy")</div>
+                            }
+                        </td>
+                        <td class="text-muted small">@stock.Profile.Note</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</section>

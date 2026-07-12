@@ -1,0 +1,151 @@
+html {
+  font-size: 14px;
+}
+
+@media (min-width: 768px) {
+  html {
+    font-size: 15px;
+  }
+}
+
+.btn:focus, .btn:active:focus, .btn-link.nav-link:focus, .form-control:focus, .form-check-input:focus {
+  box-shadow: 0 0 0 0.1rem white, 0 0 0 0.25rem #258cfb;
+}
+
+html {
+  position: relative;
+  min-height: 100%;
+}
+
+body {
+  margin-bottom: 60px;
+  background: #f4f6f8;
+}
+
+main {
+  max-width: 1480px;
+  margin: 0 auto;
+}
+
+/* Ana hisse tablosu */
+.stocks-panel {
+  background: #fff;
+  border: 1px solid #e5e9ef;
+  border-radius: 14px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+  padding: 1rem 1.1rem 1.15rem;
+  margin-bottom: 1.5rem;
+}
+
+.stocks-table-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border-radius: 10px;
+  border: 1px solid #edf1f5;
+}
+
+.stocks-table {
+  width: 100%;
+  min-width: 1180px;
+  margin: 0;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.9rem;
+}
+
+.stocks-table thead th {
+  white-space: nowrap;
+  vertical-align: middle;
+  padding: 0.7rem 0.65rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #64748b;
+  border-bottom: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.stocks-table tbody td {
+  padding: 0.78rem 0.65rem;
+  vertical-align: middle;
+  border-bottom: 1px solid #f1f5f9;
+  font-variant-numeric: tabular-nums;
+}
+
+.stocks-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.stocks-table tbody tr:hover {
+  background-color: #f8fbff;
+}
+
+.stocks-table .num {
+  font-size: 0.86rem;
+  color: #334155;
+}
+
+.stocks-table .signal-col {
+  min-width: 112px;
+  width: 112px;
+  padding-right: 0.85rem !important;
+}
+
+/* Bugün sütunu — dikkat çekici hafif sarı */
+.stocks-table thead th.col-bugun,
+.stocks-table tbody td.col-bugun {
+  background: #fff8db;
+  min-width: 120px;
+  width: 120px;
+}
+
+.stocks-table tbody tr:hover td.col-bugun {
+  background: #fff3c4;
+}
+
+.stocks-table .signal-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 92px;
+  padding: 0.42rem 0.65rem;
+  font-size: 0.76rem;
+  font-weight: 700;
+  white-space: nowrap;
+  border-radius: 999px;
+  line-height: 1.15;
+}
+
+.stocks-table .badge {
+  white-space: nowrap;
+  font-size: 0.74rem;
+}
+
+.stocks-table .stock-name {
+  font-size: 0.72rem;
+  color: #94a3b8;
+  margin-top: 0.12rem;
+}
+
+.stocks-hint {
+  font-size: 0.8rem;
+  color: #64748b;
+  margin: 0 0 0.85rem;
+}
+
+@media (min-width: 1400px) {
+  .container {
+    max-width: 1440px;
+  }
+}
+
+@media (min-width: 1600px) {
+  .container {
+    max-width: 1520px;
+  }
+
+  main {
+    max-width: 1560px;
+  }
+}

@@ -1,0 +1,200 @@
+@page "{symbol}"
+@model Analyzer.Pages.Stocks.DetailsModel
+@{
+    ViewData["Title"] = $"{Model.Stock.Symbol} Detay";
+}
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <p class="text-uppercase text-muted small mb-1">Hisse Detay</p>
+        <h1 class="display-6 mb-2">@Model.Stock.Symbol - @Model.Stock.Name</h1>
+        <p class="text-muted mb-0">
+            @Model.Stock.Sector sektörü için 260 işlem günlük fiyat, EMA50 ve EMA200 görünümü.
+        </p>
+    </div>
+    <a class="btn btn-outline-primary" asp-page="/Index">Analiz Paneline Dön</a>
+</div>
+
+<div class="alert @(Model.Stock.ParticipationCompliance.IsCompliant ? "alert-success" : "alert-danger")" role="alert">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div>
+            <strong>
+                @DetailsModel.GetComplianceText(Model.Stock.ParticipationCompliance.Status)
+            </strong>
+            <span class="ms-2">
+                Kaynak: @Model.Stock.ParticipationCompliance.SourceName
+                @if (Model.Stock.ParticipationCompliance.SourceDate.HasValue)
+                {
+                    <span>
+                        (@Model.Stock.ParticipationCompliance.SourceDate.Value.ToString("dd.MM.yyyy"))
+                    </span>
+                }
+            </span>
+            @if (!string.IsNullOrWhiteSpace(Model.Stock.ParticipationCompliance.Note))
+            {
+                <div class="small mt-1">@Model.Stock.ParticipationCompliance.Note</div>
+            }
+        </div>
+        <div class="fw-semibold">
+            Arındırma Oranı:
+            @DetailsModel.GetPurificationRateText(Model.Stock.ParticipationCompliance.PurificationRatePercent)
+        </div>
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-md-2">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <div class="text-muted small">Tarih</div>
+                <div class="fs-5 fw-semibold">@Model.Stock.LatestDate.ToString("dd.MM.yyyy")</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-2">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <div class="text-muted small">Açılış</div>
+                <div class="display-6">@Model.Stock.LatestOpen.ToString("N2")</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-2">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <div class="text-muted small">Yüksek / Düşük</div>
+                <div class="fs-5 fw-semibold">
+                    <span class="text-success">@Model.Stock.LatestHigh.ToString("N2")</span>
+                    /
+                    <span class="text-danger">@Model.Stock.LatestLow.ToString("N2")</span>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-2">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <div class="text-muted small">Kapanış</div>
+                <div class="display-6">@Model.Stock.LatestClose.ToString("N2")</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-2">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <div class="text-muted small">Son 1 Ay</div>
+                <div class="display-6 @DetailsModel.GetReturnClass(Model.Stock.MonthlyPerformancePercent)">
+                    @Model.Stock.MonthlyPerformancePercent.ToString("N2")%
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-2">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <div class="text-muted small">20 Gün Ort. Hacim</div>
+                <div class="fs-4 fw-semibold">@Model.Stock.AverageVolume.ToString("N0")</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<section class="card shadow-sm mb-5">
+    <div class="card-body">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <h2 class="h5 mb-0">Fiyat ve Ortalama Grafiği</h2>
+            <span class="text-muted small">Kapanış / EMA50 / EMA200</span>
+        </div>
+        <canvas id="priceChart" height="110"></canvas>
+    </div>
+</section>
+
+<section>
+    <h2 class="h4 mb-3">Son İşlem Günleri</h2>
+
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>Tarih</th>
+                    <th class="text-end">Açılış</th>
+                    <th class="text-end">Yüksek</th>
+                    <th class="text-end">Düşük</th>
+                    <th class="text-end">Kapanış</th>
+                    <th class="text-end">Hacim</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var price in Model.Stock.RecentPrices)
+                {
+                    <tr>
+                        <td>@price.Date.ToString("dd.MM.yyyy")</td>
+                        <td class="text-end">@price.Open.ToString("N2")</td>
+                        <td class="text-end">@price.High.ToString("N2")</td>
+                        <td class="text-end">@price.Low.ToString("N2")</td>
+                        <td class="text-end fw-semibold">@price.Close.ToString("N2")</td>
+                        <td class="text-end">@price.Volume.ToString("N0")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</section>
+
+@section Scripts {
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script>
+        const labels = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Stock.ChartPoints.Select(x => x.Date.ToString("dd.MM"))));
+        const closes = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Stock.ChartPoints.Select(x => x.Close)));
+        const ema50 = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Stock.ChartPoints.Select(x => x.Ema50)));
+        const ema200 = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Stock.ChartPoints.Select(x => x.Ema200)));
+
+        new Chart(document.getElementById('priceChart'), {
+            type: 'line',
+            data: {
+                labels,
+                datasets: [
+                    {
+                        label: 'Kapanış',
+                        data: closes,
+                        borderColor: '#0d6efd',
+                        backgroundColor: 'rgba(13, 110, 253, 0.08)',
+                        borderWidth: 2,
+                        pointRadius: 0,
+                        tension: 0.2
+                    },
+                    {
+                        label: 'EMA50',
+                        data: ema50,
+                        borderColor: '#198754',
+                        borderWidth: 2,
+                        pointRadius: 0,
+                        tension: 0.2
+                    },
+                    {
+                        label: 'EMA200',
+                        data: ema200,
+                        borderColor: '#fd7e14',
+                        borderWidth: 2,
+                        pointRadius: 0,
+                        tension: 0.2
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                interaction: {
+                    mode: 'index',
+                    intersect: false
+                },
+                scales: {
+                    y: {
+                        ticks: {
+                            callback: value => Number(value).toFixed(2)
+                        }
+                    }
+                }
+            }
+        });
+    </script>
+}

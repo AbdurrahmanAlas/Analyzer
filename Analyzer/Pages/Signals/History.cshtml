@@ -1,0 +1,75 @@
+@page
+@model Analyzer.Pages.Signals.HistoryModel
+@{
+    ViewData["Title"] = "Sinyal Geçmişi";
+}
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <p class="text-uppercase text-muted small mb-1">Kalıcı Kayıtlar</p>
+        <h1 class="display-6 mb-2">Sinyal Geçmişi</h1>
+        <p class="text-muted mb-0">
+            “Veri Yenile” veya otomatik görev ile kaydedilmiş anlık görüntüler. Canlı panel değildir.
+        </p>
+    </div>
+    <div class="d-flex gap-2">
+        <a class="btn btn-primary" asp-page="/Data/Refresh">Veri Yenile + Kaydet</a>
+        <a class="btn btn-outline-primary" asp-page="/Index">Canlı Analiz Paneli</a>
+    </div>
+</div>
+
+<div class="alert alert-warning" role="alert">
+    <strong>ASTOR örnek:</strong> Geçmişte “Güçlü Al” kaydı, o anda kaydedilen skoru gösterir.
+    Ana panelde “Tut” görmeniz normaldir — kurallar sıkılaştı / fiyat günü değişti / canlı yeniden hesaplandı.
+    <strong>Karar için canlı paneli kullanın;</strong> bu sayfa arşivdir.
+</div>
+
+<div class="alert alert-secondary" role="alert">
+    Saat damgası (09:30 Al → 10:00 Sat) yalnızca seans içinde sinyal gerçekten değişirse
+    ana paneldeki <strong>Bugünkü Sinyal Değişimleri</strong> bölümünde tutulur.
+    Bu listedeki satırlar günlük sinyal tarihine göredir (saat yok).
+</div>
+
+@if (Model.Signals.Count == 0)
+{
+    <div class="alert alert-warning" role="alert">
+        Henüz kayıtlı sinyal yok.
+        <a class="alert-link" asp-page="/Data/Refresh">Veri Yenile</a> sayfasında
+        “Analiz ve sinyalleri de kaydet” işaretli iken çalıştırın.
+    </div>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>Sinyal günü</th>
+                    <th>Hisse</th>
+                    <th>O anki sinyal</th>
+                    <th class="text-end">O anki skor</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var signal in Model.Signals)
+                {
+                    <tr>
+                        <td>@signal.SignalDate.ToString("dd.MM.yyyy")</td>
+                        <td>
+                            <a class="fw-semibold text-decoration-none" asp-page="/Stocks/Details" asp-route-symbol="@signal.Stock.Symbol">
+                                @signal.Stock.Symbol
+                            </a>
+                            <div class="text-muted small">@signal.Stock.Name</div>
+                        </td>
+                        <td>
+                            <span class="badge @HistoryModel.GetSignalBadge(signal.SignalType)">
+                                @HistoryModel.GetSignalText(signal.SignalType)
+                            </span>
+                        </td>
+                        <td class="text-end fw-semibold">@signal.Score</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}

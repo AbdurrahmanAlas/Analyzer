@@ -1,0 +1,292 @@
+@page
+@model Analyzer.Pages.Backtest.IndexModel
+@{
+    ViewData["Title"] = "Backtest";
+}
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+    <div>
+        <p class="text-uppercase text-muted small mb-1">Geçmiş Performans Testi</p>
+        <h1 class="display-6 mb-2">Sinyal Backtest Paneli</h1>
+        <p class="text-muted mb-0">
+            Skoru @Model.Dashboard.MinimumScore ve üstü olan geçmiş sinyallerin @Model.Dashboard.HorizonTradingDays işlem günü sonraki performansını ölçer.
+        </p>
+    </div>
+    <a class="btn btn-outline-primary" asp-page="/Index">Güncel Analize Dön</a>
+</div>
+
+<div class="alert alert-info" role="alert">
+    <strong>Nasıl ölçülür:</strong> Skor ≥ minimum olan günde alınıp, seçilen işlem günü sonra kapanışa göre getiri hesaplanır.
+    Başarı = getiri &gt; 0. Aynı hissede vade bitmeden yeni işlem açılmaz (çakışma yok).
+    Sonuç gelecek başarıyı garanti etmez. Güncel sinyaller için
+    <a class="alert-link" asp-page="/Index">BIST Analiz Paneli</a>.
+</div>
+
+<form method="get" class="card shadow-sm mb-4">
+    <div class="card-body">
+        <div class="row g-3 align-items-end">
+            <div class="col-md-3">
+                <label class="form-label" asp-for="MinimumScore">Minimum Skor</label>
+                <input class="form-control" asp-for="MinimumScore" min="65" max="95" />
+                <div class="form-text">Daha yüksek skor daha az ama daha seçici sinyal üretir.</div>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label" asp-for="HorizonTradingDays">Vade</label>
+                <select class="form-select" asp-for="HorizonTradingDays">
+                    <option value="3">3 işlem günü (kısa vade)</option>
+                    <option value="5">5 işlem günü</option>
+                    <option value="10">10 işlem günü (orta vade)</option>
+                    <option value="20">20 işlem günü</option>
+                    <option value="30">30 işlem günü</option>
+                </select>
+            </div>
+            <div class="col-md-3">
+                <div class="form-check">
+                    <input class="form-check-input" asp-for="OnlyParticipationCompliant" />
+                    <label class="form-check-label" asp-for="OnlyParticipationCompliant">
+                        Sadece katılım uygun hisseler
+                    </label>
+                </div>
+            </div>
+            <div class="col-md-3 d-flex gap-2">
+                <button type="submit" class="btn btn-primary">Backtest Çalıştır</button>
+                <a class="btn btn-outline-secondary" asp-page="/Backtest/Index">Varsayılan</a>
+            </div>
+        </div>
+    </div>
+</form>
+
+<div class="row g-3 mb-4">
+    <div class="col-md-3">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <div class="text-muted small">Toplam Sinyal</div>
+                <div class="display-6">@Model.Dashboard.TotalSignals</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <div class="text-muted small">Başarı Oranı</div>
+                <div class="display-6">@Model.Dashboard.SuccessRatePercent.ToString("N1")%</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <div class="text-muted small">Ortalama Getiri</div>
+                <div class="display-6 @IndexModel.GetReturnClass(Model.Dashboard.AverageReturnPercent)">
+                    @Model.Dashboard.AverageReturnPercent.ToString("N2")%
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <div class="text-muted small">En İyi / En Kötü</div>
+                <div class="fs-5 fw-semibold">
+                    <span class="text-success">@Model.Dashboard.BestReturnPercent.ToString("N2")%</span>
+                    /
+                    <span class="text-danger">@Model.Dashboard.WorstReturnPercent.ToString("N2")%</span>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="alert @(Model.Dashboard.SuccessRatePercent >= 70 ? "alert-success" : "alert-warning")" role="alert">
+    Seçili strateji:
+    <strong>minimum skor @Model.Dashboard.MinimumScore</strong>,
+    <strong>@Model.Dashboard.HorizonTradingDays işlem günü vade</strong>
+    @if (Model.Dashboard.OnlyParticipationCompliant)
+    {
+        <strong>, sadece katılım uygun hisseler</strong>
+    }
+    .
+    Başarı oranı @Model.Dashboard.SuccessRatePercent.ToString("N1")%.
+</div>
+
+<section class="row g-3 mb-5">
+    <div class="col-lg-6">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h2 class="h5 mb-0">Hisse Bazlı Başarı Oranı</h2>
+                    <span class="text-muted small">İlk 10 hisse</span>
+                </div>
+                <canvas id="successRateChart" height="160"></canvas>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="card h-100 shadow-sm">
+            <div class="card-body">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h2 class="h5 mb-0">Ortalama Getiri</h2>
+                    <span class="text-muted small">@Model.Dashboard.HorizonTradingDays işlem günü</span>
+                </div>
+                <canvas id="averageReturnChart" height="160"></canvas>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section class="mb-5">
+    <h2 class="h4 mb-3">Hisse Bazlı En İyi Sonuçlar</h2>
+
+    @if (Model.Dashboard.TotalSignals == 0)
+    {
+        <div class="alert alert-info" role="alert">
+            Seçili filtrelerle geçmişte sinyal bulunamadı. Minimum skoru düşürmeyi veya katılım filtresini kapatmayı deneyebilirsin.
+        </div>
+    }
+
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>Hisse</th>
+                    <th>Sektör</th>
+                    <th class="text-end">Sinyal Sayısı</th>
+                    <th class="text-end">Başarı</th>
+                    <th class="text-end">Ort. Getiri</th>
+                    <th class="text-end">En İyi Getiri</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var item in Model.Dashboard.SymbolSummaries)
+                {
+                    <tr>
+                        <td>
+                            <strong>@item.Symbol</strong>
+                            <div class="text-muted small">@item.Name</div>
+                        </td>
+                        <td>@item.Sector</td>
+                        <td class="text-end">@item.SignalCount</td>
+                        <td class="text-end">@item.SuccessRatePercent.ToString("N1")%</td>
+                        <td class="text-end @IndexModel.GetReturnClass(item.AverageReturnPercent)">
+                            @item.AverageReturnPercent.ToString("N2")%
+                        </td>
+                        <td class="text-end text-success">@item.BestReturnPercent.ToString("N2")%</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</section>
+
+@section Scripts {
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script>
+        const summaryLabels = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Dashboard.SymbolSummaries.Take(10).Select(x => x.Symbol)));
+        const successRateValues = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Dashboard.SymbolSummaries.Take(10).Select(x => x.SuccessRatePercent)));
+        const averageReturnValues = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Dashboard.SymbolSummaries.Take(10).Select(x => x.AverageReturnPercent)));
+
+        new Chart(document.getElementById('successRateChart'), {
+            type: 'bar',
+            data: {
+                labels: summaryLabels,
+                datasets: [{
+                    label: 'Başarı %',
+                    data: successRateValues,
+                    backgroundColor: '#198754'
+                }]
+            },
+            options: {
+                responsive: true,
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        max: 100,
+                        ticks: {
+                            callback: value => `${value}%`
+                        }
+                    }
+                }
+            }
+        });
+
+        new Chart(document.getElementById('averageReturnChart'), {
+            type: 'bar',
+            data: {
+                labels: summaryLabels,
+                datasets: [{
+                    label: 'Ortalama Getiri %',
+                    data: averageReturnValues,
+                    backgroundColor: averageReturnValues.map(value => value >= 0 ? '#0d6efd' : '#dc3545')
+                }]
+            },
+            options: {
+                responsive: true,
+                scales: {
+                    y: {
+                        ticks: {
+                            callback: value => `${value}%`
+                        }
+                    }
+                }
+            }
+        });
+    </script>
+}
+
+<section>
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <h2 class="h4 mb-0">Son Tamamlanmış Backtest Sinyalleri</h2>
+        <span class="text-muted small">
+            Giriş tarihi + @Model.Dashboard.HorizonTradingDays işlem günü sonucu bilinen kayıtlar
+        </span>
+    </div>
+
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>Tarih</th>
+                    <th>Hisse</th>
+                    <th>Sinyal</th>
+                    <th class="text-end">Skor</th>
+                    <th class="text-end">Giriş</th>
+                    <th class="text-end">Çıkış</th>
+                    <th class="text-end">Getiri</th>
+                    <th>Sonuç</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var trade in Model.Dashboard.RecentSignals)
+                {
+                    <tr>
+                        <td>
+                            @trade.SignalDate.ToString("dd.MM.yyyy")
+                            <div class="text-muted small">Çıkış: @trade.ExitDate.ToString("dd.MM.yyyy")</div>
+                        </td>
+                        <td>
+                            <strong>@trade.Symbol</strong>
+                            <div class="text-muted small">@trade.Name</div>
+                        </td>
+                        <td>@IndexModel.GetRecommendationText(trade.Recommendation)</td>
+                        <td class="text-end">@trade.Score</td>
+                        <td class="text-end">@trade.EntryPrice.ToString("N2")</td>
+                        <td class="text-end">@trade.ExitPrice.ToString("N2")</td>
+                        <td class="text-end fw-semibold @IndexModel.GetReturnClass(trade.ReturnPercent)">
+                            @trade.ReturnPercent.ToString("N2")%
+                        </td>
+                        <td>
+                            @if (trade.IsSuccessful)
+                            {
+                                <span class="badge bg-success">Başarılı</span>
+                            }
+                            else
+                            {
+                                <span class="badge bg-danger">Başarısız</span>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</section>

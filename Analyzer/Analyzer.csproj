@@ -7,10 +7,13 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Hangfire.AspNetCore" Version="1.8.23" />
+    <PackageReference Include="Hangfire.SqlServer" Version="1.8.23" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="8.0.17">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="8.0.17" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="8.0.17">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
@@ -27,5 +30,11 @@
   <ItemGroup>
     <Folder Include="Pages\Stocks\" />
   </ItemGroup>
+
+  <Target Name="StopLockedDevelopmentProcesses" BeforeTargets="PrepareForBuild" Condition="'$(Configuration)' == 'Debug' And '$(OS)' == 'Windows_NT'">
+    <Message Text="Stopping running Analyzer development processes before build to avoid locked DLL files." Importance="high" />
+    <Exec Command="cmd /c taskkill /F /IM Analyzer.exe /T &gt;nul 2&gt;nul &amp; exit /b 0" />
+    <Exec Command="cmd /c taskkill /F /IM iisexpress.exe /T &gt;nul 2&gt;nul &amp; exit /b 0" />
+  </Target>
 
 </Project>

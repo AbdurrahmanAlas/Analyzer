@@ -1,36 +1,514 @@
 using Analyzer.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
+using Analyzer.Application;
 using Analyzer.Application.Interfaces;
+using Analyzer.Application.Models;
+using Analyzer.Application.Services;
+using Analyzer.Domain.Enums;
+using Analyzer.Infrastructure.MarketData;
 using Analyzer.Infrastructure.Repositories;
+using Analyzer.Infrastructure.Services;
+using Analyzer.Jobs;
+using Analyzer.Services;
+using Hangfire;
+using System.Diagnostics;
 
 var builder = WebApplication.CreateBuilder(args);
 
+static Dictionary<string, string?> CreatePortableFallbackConfiguration() => new()
+{
+    ["ConnectionStrings:DefaultConnection"] = "Data Source=AnalyzerPortable.db",
+    ["Database:Provider"] = "Sqlite",
+    ["Database:MigrateOnStartup"] = "true",
+    ["MarketData:Provider"] = "IsYatirim",
+    ["MarketData:YahooFinanceBaseUrl"] = "https://query1.finance.yahoo.com/",
+    ["MarketData:IsYatirimBaseUrl"] = "https://www.isyatirim.com.tr/",
+    ["LocalApp:UseFixedUrl"] = "true",
+        ["LocalApp:OpenBrowserOnStart"] = "true",
+        ["LocalApp:Url"] = "http://127.0.0.1:8788",
+        ["LiveRefresh:Enabled"] = "true",
+        ["LiveRefresh:IntervalSeconds"] = "90",
+        ["LiveRefresh:CacheSeconds"] = "90",
+        ["Hangfire:EnableServer"] = "false",
+    ["Hangfire:EnableDashboard"] = "false",
+    ["Hangfire:DashboardPath"] = "/jobs",
+    ["Hangfire:DailySyncCron"] = "0 19 * * 1-5",
+    ["Hangfire:SyncTradingDays"] = "260",
+    ["ParticipationCompliance:SourceName"] = "Manuel Katılım Uygunluk Listesi (aday)",
+    ["ParticipationCompliance:SourceDate"] = "2026-07-12",
+    ["ParticipationCompliance:Profiles:AKBNK:Status"] = "NonCompliant",
+    ["ParticipationCompliance:Profiles:AKBNK:Note"] = "Banka; katılım uygun değil.",
+    ["ParticipationCompliance:Profiles:GARAN:Status"] = "NonCompliant",
+    ["ParticipationCompliance:Profiles:GARAN:Note"] = "Banka; katılım uygun değil.",
+    ["ParticipationCompliance:Profiles:ISCTR:Status"] = "NonCompliant",
+    ["ParticipationCompliance:Profiles:ISCTR:Note"] = "Banka; katılım uygun değil.",
+    ["ParticipationCompliance:Profiles:YKBNK:Status"] = "NonCompliant",
+    ["ParticipationCompliance:Profiles:YKBNK:Note"] = "Banka; katılım uygun değil.",
+    ["ParticipationCompliance:Profiles:HALKB:Status"] = "NonCompliant",
+    ["ParticipationCompliance:Profiles:HALKB:Note"] = "Banka; katılım uygun değil.",
+    ["ParticipationCompliance:Profiles:VAKBN:Status"] = "NonCompliant",
+    ["ParticipationCompliance:Profiles:VAKBN:Note"] = "Banka; katılım uygun değil.",
+    ["ParticipationCompliance:Profiles:SKBNK:Status"] = "NonCompliant",
+    ["ParticipationCompliance:Profiles:SKBNK:Note"] = "Banka; katılım uygun değil."
+};
+
+static bool CanConnectToDatabase(string connectionString, bool useSqlite)
+{
+    try
+    {
+        var optionsBuilder = new DbContextOptionsBuilder<AnalyzerDbContext>();
+
+        if (useSqlite)
+        {
+            optionsBuilder.UseSqlite(connectionString);
+        }
+        else
+        {
+            optionsBuilder.UseSqlServer(connectionString, sql =>
+            {
+                sql.CommandTimeout(3);
+            });
+        }
+
+        using var dbContext = new AnalyzerDbContext(optionsBuilder.Options);
+
+        if (useSqlite)
+        {
+            return dbContext.Database.CanConnect();
+        }
+
+        // SQL Server acilista uzun beklemeyi onle: kisa timeout.
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        return dbContext.Database.CanConnectAsync(cts.Token).GetAwaiter().GetResult();
+    }
+    catch
+    {
+        return false;
+    }
+}
+
+if (string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("DefaultConnection")))
+{
+    builder.Configuration.AddInMemoryCollection(CreatePortableFallbackConfiguration());
+}
+
+var databaseProvider = builder.Configuration["Database:Provider"] ?? "SqlServer";
+var useSqlite = string.Equals(databaseProvider, "Sqlite", StringComparison.OrdinalIgnoreCase);
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+
+if (!string.IsNullOrWhiteSpace(connectionString) && !CanConnectToDatabase(connectionString, useSqlite))
+{
+    builder.Configuration.AddInMemoryCollection(CreatePortableFallbackConfiguration());
+    databaseProvider = builder.Configuration["Database:Provider"] ?? "Sqlite";
+    useSqlite = true;
+    connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+}
+
+var localAppUrl = builder.Configuration["LocalApp:Url"] ?? "http://127.0.0.1:8788";
+var isAzureAppService = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("WEBSITE_SITE_NAME"));
+var enableHangfireServer = builder.Configuration.GetValue("Hangfire:EnableServer", false);
+var enableHangfireDashboard = builder.Configuration.GetValue("Hangfire:EnableDashboard", false);
+var enableHangfire = !useSqlite && (enableHangfireServer || enableHangfireDashboard);
+var hasExternalUrlConfiguration =
+    !string.IsNullOrWhiteSpace(builder.Configuration["ASPNETCORE_URLS"]) ||
+    !string.IsNullOrWhiteSpace(builder.Configuration["urls"]);
+
+if (builder.Configuration.GetValue("LocalApp:UseFixedUrl", false) &&
+    !isAzureAppService &&
+    !hasExternalUrlConfiguration)
+{
+    builder.WebHost.UseUrls(localAppUrl);
+}
+
 // Razor Pages
+builder.Services.AddMemoryCache();
 builder.Services.AddRazorPages();
 builder.Services.AddScoped<IStockRepository, StockRepository>();
+var marketDataProvider = builder.Configuration["MarketData:Provider"];
+
+if (string.Equals(marketDataProvider, "Mock", StringComparison.OrdinalIgnoreCase))
+{
+    builder.Services.AddScoped<IMarketDataProvider, MockBistMarketDataProvider>();
+}
+else if (string.Equals(marketDataProvider, "Yahoo", StringComparison.OrdinalIgnoreCase))
+{
+    builder.Services.AddHttpClient<YahooFinanceMarketDataProvider>(client =>
+    {
+        var baseUrl = builder.Configuration["MarketData:YahooFinanceBaseUrl"] ??
+            "https://query1.finance.yahoo.com/";
+
+        client.BaseAddress = new Uri(baseUrl);
+        client.Timeout = TimeSpan.FromSeconds(20);
+        client.DefaultRequestHeaders.UserAgent.ParseAdd(
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+    });
+
+    builder.Services.AddScoped<IMarketDataProvider>(sp =>
+        new CachingMarketDataProvider(
+            sp.GetRequiredService<YahooFinanceMarketDataProvider>(),
+            sp.GetRequiredService<IMemoryCache>(),
+            TimeSpan.FromMinutes(10)));
+}
+else
+{
+    builder.Services.AddHttpClient<IsYatirimMarketDataProvider>(client =>
+    {
+        var baseUrl = builder.Configuration["MarketData:IsYatirimBaseUrl"] ??
+            "https://www.isyatirim.com.tr/";
+
+        client.BaseAddress = new Uri(baseUrl);
+        client.Timeout = TimeSpan.FromSeconds(12);
+        client.DefaultRequestHeaders.UserAgent.ParseAdd(
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+    });
+
+    builder.Services.AddHttpClient<YahooFinanceMarketDataProvider>(client =>
+    {
+        var baseUrl = builder.Configuration["MarketData:YahooFinanceBaseUrl"] ??
+            "https://query1.finance.yahoo.com/";
+
+        client.BaseAddress = new Uri(baseUrl);
+        client.Timeout = TimeSpan.FromSeconds(8);
+        client.DefaultRequestHeaders.UserAgent.ParseAdd(
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+    });
+
+    builder.Services.AddScoped<CompositeMarketDataProvider>();
+    builder.Services.AddScoped<IMarketDataProvider>(sp =>
+        new CachingMarketDataProvider(
+            sp.GetRequiredService<CompositeMarketDataProvider>(),
+            sp.GetRequiredService<IMemoryCache>(),
+            TimeSpan.FromMinutes(10)));
+}
+
+builder.Services.AddScoped<IStockAnalysisService, StockAnalysisService>();
+builder.Services.AddScoped<IDashboardLiveService, DashboardLiveService>();
+builder.Services.AddHostedService<DashboardWarmupHostedService>();
+builder.Services.AddScoped<IIntradaySignalTracker, IntradaySignalTracker>();
+builder.Services.AddScoped<IBacktestService, BacktestService>();
+builder.Services.AddScoped<IMarketDataSyncService, MarketDataSyncService>();
+builder.Services.AddScoped<IStockDetailService, StockDetailService>();
+builder.Services.AddScoped<IParticipationComplianceProvider, ConfiguredParticipationComplianceProvider>();
+builder.Services.AddScoped<IAnalysisPersistenceService, AnalysisPersistenceService>();
+builder.Services.AddScoped<DailyMarketDataSyncJob>();
 // DbContext
 builder.Services.AddDbContext<AnalyzerDbContext>(options =>
 {
-    options.UseSqlServer(
-    builder.Configuration.GetConnectionString("DefaultConnection"));
+    var connectionString = builder.Configuration.GetConnectionString("DefaultConnection") ??
+        throw new InvalidOperationException("DefaultConnection connection string is missing.");
+
+    if (useSqlite)
+    {
+        options.UseSqlite(connectionString);
+    }
+    else
+    {
+        options.UseSqlServer(connectionString);
+    }
 });
+
+if (string.IsNullOrWhiteSpace(connectionString))
+{
+    throw new InvalidOperationException("DefaultConnection connection string is missing.");
+}
+
+if (enableHangfire)
+{
+    builder.Services.AddHangfire(configuration =>
+    {
+        configuration
+            .SetDataCompatibilityLevel(CompatibilityLevel.Version_180)
+            .UseSimpleAssemblyNameTypeSerializer()
+            .UseRecommendedSerializerSettings()
+            .UseSqlServerStorage(connectionString);
+    });
+}
+
+if (enableHangfire && enableHangfireServer)
+{
+    builder.Services.AddHangfireServer();
+}
 
 var app = builder.Build();
 
+// Global yakalanmayan hatalar uygulamayi sessizce dusurmesin.
+AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+{
+    if (args.ExceptionObject is Exception exception)
+    {
+        app.Logger.LogCritical(exception, "Yakalanmayan uygulama hatasi.");
+    }
+};
+
+TaskScheduler.UnobservedTaskException += (_, args) =>
+{
+    app.Logger.LogError(args.Exception, "Gozlemlenmeyen arka plan task hatasi.");
+    args.SetObserved();
+};
+
+try
+{
+    using var scope = app.Services.CreateScope();
+    var dbContext = scope.ServiceProvider.GetRequiredService<AnalyzerDbContext>();
+
+    if (useSqlite)
+    {
+        dbContext.Database.EnsureCreated();
+        EnsureIntradaySqliteSchema(dbContext);
+    }
+    else
+    {
+        EnsureIntradaySqlServerSchema(dbContext);
+
+        if (app.Configuration.GetValue("Database:MigrateOnStartup", false))
+        {
+            dbContext.Database.Migrate();
+        }
+    }
+}
+catch (Exception exception)
+{
+    app.Logger.LogError(exception, "Veritabani baslatma hatasi. Uygulama sinirli modda devam edecek.");
+}
+
 // Configure the HTTP request pipeline.
+app.UseExceptionHandler("/Error");
+
 if (!app.Environment.IsDevelopment())
 {
-    app.UseExceptionHandler("/Error");
     app.UseHsts();
 }
 
-app.UseHttpsRedirection();
+// Yerel HTTP (8788) kullanirken HTTPS yonlendirme port yoksa uyari uretir / sorun cikarabilir.
+var urlsForHttpsCheck =
+    builder.Configuration["ASPNETCORE_URLS"] ??
+    builder.Configuration["urls"] ??
+    localAppUrl;
+if (urlsForHttpsCheck.Contains("https://", StringComparison.OrdinalIgnoreCase))
+{
+    app.UseHttpsRedirection();
+}
+
 app.UseStaticFiles();
 
 app.UseRouting();
 
 app.UseAuthorization();
 
-app.MapRazorPages();
+var dashboardPath = app.Configuration["Hangfire:DashboardPath"] ?? "/jobs";
+if (enableHangfire && enableHangfireDashboard)
+{
+    app.UseHangfireDashboard(dashboardPath);
+}
 
-app.Run();
+app.MapRazorPages();
+app.MapGet("/Katilim", context =>
+{
+    context.Response.Redirect("/Participation");
+    return Task.CompletedTask;
+});
+app.MapGet("/katilim-endeksi", context =>
+{
+    context.Response.Redirect("/Participation");
+    return Task.CompletedTask;
+});
+
+app.MapGet("/api/dashboard/live", async (
+    IDashboardLiveService liveService,
+    IIntradaySignalTracker intradaySignalTracker,
+    ILoggerFactory loggerFactory,
+    bool? onlyParticipationCompliant,
+    string? recommendationFilter,
+    CancellationToken cancellationToken) =>
+{
+    try
+    {
+        SignalRecommendation? filter = null;
+
+        if (!string.IsNullOrWhiteSpace(recommendationFilter) &&
+            Enum.TryParse<SignalRecommendation>(recommendationFilter, true, out var parsedFilter))
+        {
+            filter = parsedFilter;
+        }
+
+        var (dashboard, fromCache) = await liveService.GetDashboardAsync(cancellationToken);
+
+        // Seans acikken her yenilemede takip et (onbellek olsa bile durum kaydi guncellenir).
+        if (BistMarketHours.IsSessionOpen() && dashboard.Results.Count > 0)
+        {
+            await intradaySignalTracker.TrackAsync(dashboard.Results, cancellationToken);
+        }
+
+        var todayChanges = await intradaySignalTracker.GetTodayChangesAsync(cancellationToken);
+        var response = LiveDashboardMapper.Map(
+            dashboard,
+            fromCache,
+            onlyParticipationCompliant ?? false,
+            filter,
+            todayChanges,
+            BistMarketHours.IsSessionOpen());
+
+        if (dashboard.Results.Count == 0)
+        {
+            response.HasError = true;
+            response.ErrorMessage = "Hisse verisi alınamadı. Ağ veya veri sağlayıcı sorununu kontrol edin.";
+        }
+
+        return Results.Json(response);
+    }
+    catch (OperationCanceledException)
+    {
+        return Results.StatusCode(StatusCodes.Status499ClientClosedRequest);
+    }
+    catch (Exception exception)
+    {
+        loggerFactory.CreateLogger("LiveDashboardApi").LogError(exception, "Canli dashboard API hatasi.");
+        return Results.Json(new LiveDashboardResponse
+        {
+            AnalyzedAt = DateTime.Now,
+            MarketDataDate = DateTime.Today,
+            FromCache = false,
+            HasError = true,
+            ErrorMessage = "Panel verisi yüklenemedi. Biraz sonra tekrar deneyin."
+        });
+    }
+});
+
+static void EnsureIntradaySqliteSchema(AnalyzerDbContext dbContext)
+{
+    dbContext.Database.ExecuteSqlRaw("""
+        CREATE TABLE IF NOT EXISTS "IntradaySignalChanges" (
+            "Id" INTEGER NOT NULL CONSTRAINT "PK_IntradaySignalChanges" PRIMARY KEY AUTOINCREMENT,
+            "Symbol" TEXT NOT NULL,
+            "SessionDate" TEXT NOT NULL,
+            "ChangedAt" TEXT NOT NULL,
+            "PreviousRecommendation" TEXT NOT NULL,
+            "NewRecommendation" TEXT NOT NULL,
+            "PreviousScore" INTEGER NOT NULL,
+            "NewScore" INTEGER NOT NULL,
+            "ClosePrice" REAL NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS "IntradaySignalStates" (
+            "Id" INTEGER NOT NULL CONSTRAINT "PK_IntradaySignalStates" PRIMARY KEY AUTOINCREMENT,
+            "Symbol" TEXT NOT NULL,
+            "SessionDate" TEXT NOT NULL,
+            "Recommendation" TEXT NOT NULL,
+            "Score" INTEGER NOT NULL,
+            "ClosePrice" REAL NOT NULL,
+            "UpdatedAt" TEXT NOT NULL
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS "IX_IntradaySignalStates_Symbol_SessionDate"
+            ON "IntradaySignalStates" ("Symbol", "SessionDate");
+        CREATE INDEX IF NOT EXISTS "IX_IntradaySignalChanges_SessionDate_ChangedAt"
+            ON "IntradaySignalChanges" ("SessionDate", "ChangedAt");
+        """);
+}
+
+static void EnsureIntradaySqlServerSchema(AnalyzerDbContext dbContext)
+{
+    dbContext.Database.ExecuteSqlRaw("""
+        IF OBJECT_ID(N'[IntradaySignalChanges]', N'U') IS NULL
+        BEGIN
+            CREATE TABLE [IntradaySignalChanges] (
+                [Id] int NOT NULL IDENTITY,
+                [Symbol] nvarchar(20) NOT NULL,
+                [SessionDate] datetime2 NOT NULL,
+                [ChangedAt] datetime2 NOT NULL,
+                [PreviousRecommendation] nvarchar(50) NOT NULL,
+                [NewRecommendation] nvarchar(50) NOT NULL,
+                [PreviousScore] int NOT NULL,
+                [NewScore] int NOT NULL,
+                [ClosePrice] decimal(18,4) NOT NULL,
+                CONSTRAINT [PK_IntradaySignalChanges] PRIMARY KEY ([Id])
+            );
+        END;
+
+        IF OBJECT_ID(N'[IntradaySignalStates]', N'U') IS NULL
+        BEGIN
+            CREATE TABLE [IntradaySignalStates] (
+                [Id] int NOT NULL IDENTITY,
+                [Symbol] nvarchar(20) NOT NULL,
+                [SessionDate] datetime2 NOT NULL,
+                [Recommendation] nvarchar(50) NOT NULL,
+                [Score] int NOT NULL,
+                [ClosePrice] decimal(18,4) NOT NULL,
+                [UpdatedAt] datetime2 NOT NULL,
+                CONSTRAINT [PK_IntradaySignalStates] PRIMARY KEY ([Id])
+            );
+        END;
+
+        IF NOT EXISTS (
+            SELECT 1 FROM sys.indexes
+            WHERE name = N'IX_IntradaySignalChanges_SessionDate_ChangedAt'
+              AND object_id = OBJECT_ID(N'[IntradaySignalChanges]'))
+        BEGIN
+            CREATE INDEX [IX_IntradaySignalChanges_SessionDate_ChangedAt]
+                ON [IntradaySignalChanges] ([SessionDate], [ChangedAt]);
+        END;
+
+        IF NOT EXISTS (
+            SELECT 1 FROM sys.indexes
+            WHERE name = N'IX_IntradaySignalStates_Symbol_SessionDate'
+              AND object_id = OBJECT_ID(N'[IntradaySignalStates]'))
+        BEGIN
+            CREATE UNIQUE INDEX [IX_IntradaySignalStates_Symbol_SessionDate]
+                ON [IntradaySignalStates] ([Symbol], [SessionDate]);
+        END;
+        """);
+}
+
+if (enableHangfire && enableHangfireServer)
+{
+    try
+    {
+        var syncCron = app.Configuration["Hangfire:DailySyncCron"] ?? "0 19 * * 1-5";
+        var syncTradingDays = app.Configuration.GetValue("Hangfire:SyncTradingDays", 260);
+
+        var recurringJobManager = app.Services.GetRequiredService<IRecurringJobManager>();
+        recurringJobManager.AddOrUpdate<DailyMarketDataSyncJob>(
+            "daily-market-data-sync",
+            job => job.RunAsync(syncTradingDays),
+            syncCron);
+    }
+    catch (Exception exception)
+    {
+        app.Logger.LogWarning(exception, "Hangfire recurring job could not be registered.");
+    }
+}
+
+if (app.Configuration.GetValue("LocalApp:OpenBrowserOnStart", false) && !isAzureAppService)
+{
+    app.Lifetime.ApplicationStarted.Register(() =>
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(localAppUrl)
+            {
+                UseShellExecute = true
+            });
+        }
+        catch (Exception exception)
+        {
+            app.Logger.LogWarning(exception, "Could not open browser for {Url}.", localAppUrl);
+        }
+    });
+}
+
+try
+{
+    app.Run();
+}
+catch (IOException exception) when (exception.Message.Contains("address already in use", StringComparison.OrdinalIgnoreCase) ||
+                                    exception.Message.Contains("Only one usage of each socket address", StringComparison.OrdinalIgnoreCase) ||
+                                    exception.InnerException is System.Net.Sockets.SocketException)
+{
+    app.Logger.LogCritical(
+        exception,
+        "Port kullanimda. Onceki Analyzer surecini kapatip tekrar deneyin. Adres: {Url}",
+        localAppUrl);
+}
+catch (Exception exception)
+{
+    app.Logger.LogCritical(exception, "Uygulama baslatma/calisma hatasi.");
+}

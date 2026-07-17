@@ -4,13 +4,13 @@ using Analyzer.Domain.Enums;
 namespace Analyzer.Application.Services;
 
 /// <summary>
-/// Kısa vade (~3 gün): yükselen trendde kontrollü geri çekilme / toparlanma Al’ı.
-/// Amaç az sinyal, yüksek 3-gün isabet.
+/// Kısa vade (2 işlem günü): yükselen trendde kontrollü geri çekilme / toparlanma Al’ı.
 /// </summary>
 public static class ShortHorizonScoreEngine
 {
-    public const int HorizonTradingDays = 3;
-    public const int BuyMinimumScore = 85;
+    public const int HorizonTradingDays = 2;
+    public const int BuyMinimumScore = TechnicalScoreEngine.BuyMinimumScore;
+    public const int StrongBuyMinimumScore = TechnicalScoreEngine.StrongBuyMinimumScore;
 
     public sealed record ShortHorizonResult(
         int Score,
@@ -21,7 +21,7 @@ public static class ShortHorizonScoreEngine
     {
         if (prices.Count < 50)
         {
-            return new ShortHorizonResult(50, SignalRecommendation.Hold, ["Kısa vade için yetersiz veri."]);
+            return new ShortHorizonResult(50, SignalRecommendation.Hold, ["2 gün analiz için yetersiz veri."]);
         }
 
         var closes = prices.Select(x => x.Close).ToList();
@@ -35,7 +35,7 @@ public static class ShortHorizonScoreEngine
         var (macd, macdSignal) = CalculateMacd(closes);
         var (bbUpper, bbMid, _) = Bollinger(closes, 20);
         var day = Performance(closes, 1);
-        var threeDay = Performance(closes, 3);
+        var twoDay = Performance(closes, 2);
         var fiveDay = Performance(closes, 5);
         var tenDay = Performance(closes, 10);
         var volumeChange = VolumeChange(prices, 10);
@@ -45,7 +45,7 @@ public static class ShortHorizonScoreEngine
         var macdOk = macd > macdSignal;
         var dayNotDown = day >= 0m;
 
-        // Kurulum A: trend içi geri çekilme (yüksek isabet adayı)
+        // Kurulum A: trend içi geri çekilme
         var pullbackBuy =
             aboveEma50 &&
             uptrend &&
@@ -53,7 +53,7 @@ public static class ShortHorizonScoreEngine
             latest.Close <= bbMid * 1.02m &&
             rsi >= 38m && rsi <= 52m &&
             day >= -1.8m && day <= 0.8m &&
-            threeDay >= -3.5m && threeDay <= 1.2m &&
+            twoDay >= -3m && twoDay <= 1.2m &&
             fiveDay > 0m &&
             macdOk &&
             volumeChange > -15m &&
@@ -65,7 +65,7 @@ public static class ShortHorizonScoreEngine
             uptrend &&
             rsi >= 35m && rsi <= 48m &&
             day >= 0.4m && day <= 2.5m &&
-            threeDay >= -4m && threeDay <= 0.5m &&
+            twoDay >= -3.5m && twoDay <= 0.8m &&
             macdOk &&
             volumeChange >= 0m &&
             latest.Close > ema10;
@@ -88,7 +88,7 @@ public static class ShortHorizonScoreEngine
 
         var scoreFallback = 52;
         var bearish = 0;
-        reasons.Add("Sıkı kısa Al kurulumu yok → Tut.");
+        reasons.Add("Sıkı 2g Al kurulumu yok → Tut.");
 
         if (!aboveEma50) { scoreFallback -= 8; bearish++; }
         else scoreFallback += 2;
@@ -96,13 +96,13 @@ public static class ShortHorizonScoreEngine
         else scoreFallback += 2;
         if (rsi > 70m) scoreFallback -= 5;
         if (rsi < 30m) { scoreFallback -= 2; bearish++; }
-        if (threeDay < -3m) { scoreFallback -= 8; bearish++; }
-        else if (threeDay > 0) scoreFallback += 2;
+        if (twoDay < -2.5m) { scoreFallback -= 8; bearish++; }
+        else if (twoDay > 0) scoreFallback += 2;
 
         if (dayNotDown) scoreFallback = Math.Max(scoreFallback, 45);
         else if (day <= -2.5m) { scoreFallback -= 6; bearish++; }
 
-        var allowSell = !dayNotDown && threeDay < -2.5m && !aboveEma50 && bearish >= 4;
+        var allowSell = !dayNotDown && twoDay < -2.5m && !aboveEma50 && bearish >= 4;
         if (allowSell)
         {
             scoreFallback = Math.Min(scoreFallback, 32);
@@ -116,7 +116,7 @@ public static class ShortHorizonScoreEngine
 
     private static SignalRecommendation Map(int score) => score switch
     {
-        >= 92 => SignalRecommendation.StrongBuy,
+        >= StrongBuyMinimumScore => SignalRecommendation.StrongBuy,
         >= BuyMinimumScore => SignalRecommendation.Buy,
         >= 45 => SignalRecommendation.Hold,
         >= 28 => SignalRecommendation.Sell,

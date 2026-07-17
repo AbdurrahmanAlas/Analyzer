@@ -25,10 +25,16 @@ public sealed class LiveDashboardResponse
     public int CompliantCount { get; set; }
 
     public string SignalHorizonNote { get; set; } =
-        "Al / Güçlü Al hedef vadeyi ~10 işlem günüdür. Gün İçi sütunu ayrıdır.";
+        "10g = ~10 gün plan. Sarı tarih sütunu = aynı gün tahmini (Al/Sat). 2g = iki işlem günü.";
 
     public string BacktestNote { get; set; } =
         "Başarı = skor≥85 sinyalde 10 işlem günü sonra getiri > 0. Backtest sayfasında yeniden ölçülür.";
+
+    /// <summary>Aynı gün sütun başlığı — örn. 15.07</summary>
+    public string SameDayColumnLabel { get; set; } = "Bugün";
+
+    /// <summary>Kısa vade sütun başlığı — örn. 2g</summary>
+    public string ShortHorizonColumnLabel { get; set; } = "2g";
 
     public IReadOnlyList<LiveStockRow> Stocks { get; set; } = Array.Empty<LiveStockRow>();
 
@@ -41,6 +47,49 @@ public sealed class LiveDashboardResponse
 
     public IReadOnlyList<IntradaySignalChangeDto> TodaySignalChanges { get; set; } =
         Array.Empty<IntradaySignalChangeDto>();
+
+    /// <summary>Katılım uygun · ertesi gün ≥+%5 adayları (sıkı kurulum + geçmiş isabet).</summary>
+    public IReadOnlyList<NextDaySurgeRow> NextDaySurgeCandidates { get; set; } =
+        Array.Empty<NextDaySurgeRow>();
+
+    public string NextDaySurgeTargetDateText { get; set; } = string.Empty;
+
+    public string NextDaySurgeNote { get; set; } =
+        "Sadece katılım uygun hisseler. Kurulum + bu hissede geçmişte aynı setup’ın ≥%70 isabeti gerekir. Garanti değildir.";
+
+    /// <summary>Katılım uygun · ertesi gün ≥+%1 adayları.</summary>
+    public IReadOnlyList<NextDaySurgeRow> NextDayPlus2Candidates { get; set; } =
+        Array.Empty<NextDaySurgeRow>();
+
+    public string NextDayPlus2Note { get; set; } =
+        "Sadece katılım uygun. Ertesi gün ≥+%1; geçmiş isabet ≥%70. Garanti değildir.";
+}
+
+public sealed class NextDaySurgeRow
+{
+    public string Symbol { get; set; } = string.Empty;
+
+    public string Name { get; set; } = string.Empty;
+
+    public string Sector { get; set; } = string.Empty;
+
+    public decimal Close { get; set; }
+
+    public decimal? SessionDayChangePercent { get; set; }
+
+    public int Confidence { get; set; }
+
+    public decimal HitRatePercent { get; set; }
+
+    public int SampleCount { get; set; }
+
+    public decimal TargetMovePercent { get; set; } = 5m;
+
+    public string Summary { get; set; } = string.Empty;
+
+    public IReadOnlyList<string> Reasons { get; set; } = Array.Empty<string>();
+
+    public string AnalysisDateText { get; set; } = string.Empty;
 }
 
 public sealed class LiveStockRow
@@ -89,7 +138,7 @@ public sealed class LiveStockRow
 
     public string ShortHorizonRecommendationBadge { get; set; } = string.Empty;
 
-    public int ShortHorizonDays { get; set; } = 3;
+    public int ShortHorizonDays { get; set; } = 2;
 
     public int MediumHorizonDays { get; set; } = 10;
 

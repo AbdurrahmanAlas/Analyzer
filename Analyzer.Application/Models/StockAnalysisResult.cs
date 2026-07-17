@@ -60,7 +60,7 @@ public sealed class StockAnalysisResult
 
     public SignalRecommendation ShortHorizonRecommendation { get; set; }
 
-    public int ShortHorizonDays { get; set; } = 3;
+    public int ShortHorizonDays { get; set; } = 2;
 
     public IReadOnlyList<string> ShortHorizonReasons { get; set; } = Array.Empty<string>();
 
@@ -80,4 +80,30 @@ public sealed class StockAnalysisResult
     public decimal? SessionDayChangePercent { get; set; }
 
     public string IntradayMomentumLabel { get; set; } = string.Empty;
+
+    /// <summary>Ertesi işlem günü ≥+%5 adayı mı (katılım tablosu).</summary>
+    public bool NextDaySurgeCandidate { get; set; }
+
+    public int NextDaySurgeConfidence { get; set; }
+
+    public decimal NextDaySurgeHitRatePercent { get; set; }
+
+    public int NextDaySurgeSampleCount { get; set; }
+
+    public string NextDaySurgeSummary { get; set; } = string.Empty;
+
+    public IReadOnlyList<string> NextDaySurgeReasons { get; set; } = Array.Empty<string>();
+
+    /// <summary>Ertesi işlem günü ≥+%1 adayı mı (katılım tablosu).</summary>
+    public bool NextDayPlus2Candidate { get; set; }
+
+    public int NextDayPlus2Confidence { get; set; }
+
+    public decimal NextDayPlus2HitRatePercent { get; set; }
+
+    public int NextDayPlus2SampleCount { get; set; }
+
+    public string NextDayPlus2Summary { get; set; } = string.Empty;
+
+    public IReadOnlyList<string> NextDayPlus2Reasons { get; set; } = Array.Empty<string>();
 }

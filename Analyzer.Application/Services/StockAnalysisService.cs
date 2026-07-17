@@ -129,8 +129,8 @@ public sealed class StockAnalysisService : IStockAnalysisService
             reasons.Insert(0, "Gün düşüşte değilken Sat iptal → Tut (çelişki engeli).");
         }
 
-        // Etiket yukselis iken de ayni kural (yuvarlama farkina karsi).
-        if ((intradayMomentumLabel is "Yükseliş" or "Güçlü yükseliş") &&
+        // Etiket gün düşüşü iken de aynı kural (yuvarlama farkına karşı).
+        if ((intradayMomentumLabel is "Gün: yükseliş" or "Gün: güçlü yükseliş") &&
             recommendation is SignalRecommendation.Sell or SignalRecommendation.StrongSell)
         {
             score = Math.Max(score, 45);
@@ -151,9 +151,12 @@ public sealed class StockAnalysisService : IStockAnalysisService
         }
 
         var sameDay = SameDayExitAdvisor.Evaluate(
+            prices,
             previousClose,
-            latest,
             sessionDayChangePercent);
+
+        var nextDaySurge = NextDaySurgeAdvisor.Evaluate5(prices);
+        var nextDayPlus2 = NextDaySurgeAdvisor.Evaluate2(prices);
 
         return new StockAnalysisResult
         {
@@ -193,19 +196,32 @@ public sealed class StockAnalysisService : IStockAnalysisService
             Reasons = reasons.Take(6).ToList(),
             IsTodayBar = isTodayBar,
             SessionDayChangePercent = sessionDayChangePercent,
-            IntradayMomentumLabel = intradayMomentumLabel
+            IntradayMomentumLabel = intradayMomentumLabel,
+            NextDaySurgeCandidate = nextDaySurge.IsCandidate,
+            NextDaySurgeConfidence = nextDaySurge.ConfidenceScore,
+            NextDaySurgeHitRatePercent = nextDaySurge.HistoricalHitRatePercent,
+            NextDaySurgeSampleCount = nextDaySurge.HistoricalSampleCount,
+            NextDaySurgeSummary = nextDaySurge.Summary,
+            NextDaySurgeReasons = nextDaySurge.Reasons,
+            NextDayPlus2Candidate = nextDayPlus2.IsCandidate,
+            NextDayPlus2Confidence = nextDayPlus2.ConfidenceScore,
+            NextDayPlus2HitRatePercent = nextDayPlus2.HistoricalHitRatePercent,
+            NextDayPlus2SampleCount = nextDayPlus2.HistoricalSampleCount,
+            NextDayPlus2Summary = nextDayPlus2.Summary,
+            NextDayPlus2Reasons = nextDayPlus2.Reasons
         };
     }
 
     private static string GetIntradayMomentumLabel(decimal sessionDayChangePercent)
     {
+        // Bu etiket TAHMİN değil; seansın şu anki gün değişimidir.
         return sessionDayChangePercent switch
         {
-            >= 3 => "Güçlü yükseliş",
-            >= 1 => "Yükseliş",
-            <= -3 => "Güçlü düşüş",
-            <= -1 => "Düşüş",
-            _ => "Yatay"
+            >= 3 => "Gün: güçlü yükseliş",
+            >= 1 => "Gün: yükseliş",
+            <= -3 => "Gün: güçlü düşüş",
+            <= -1 => "Gün: düşüş",
+            _ => "Gün: yatay"
         };
     }
 

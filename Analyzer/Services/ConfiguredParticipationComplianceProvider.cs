@@ -1,9 +1,14 @@
 using Analyzer.Application.Interfaces;
+using Analyzer.Application.MarketData;
 using Analyzer.Application.Models;
 using Analyzer.Domain.Enums;
 
 namespace Analyzer.Services;
 
+/// <summary>
+/// Katılım uygunluk: birincil kaynak BIST XKTUM katalogu.
+/// appsettings yalnızca arındırma oranı / özel not için kullanılır; Status katalogdan gelir.
+/// </summary>
 public sealed class ConfiguredParticipationComplianceProvider : IParticipationComplianceProvider
 {
     private readonly IConfiguration _configuration;
@@ -15,38 +20,28 @@ public sealed class ConfiguredParticipationComplianceProvider : IParticipationCo
 
     public ParticipationComplianceProfile GetBySymbol(string symbol)
     {
-        var normalizedSymbol = symbol.ToUpperInvariant();
+        var normalizedSymbol = symbol.Trim().ToUpperInvariant();
         var section = _configuration.GetSection($"ParticipationCompliance:Profiles:{normalizedSymbol}");
-        var sourceName = _configuration["ParticipationCompliance:SourceName"] ??
-            "Manuel Katılım Uygunluk Listesi";
+        var status = BistParticipationComplianceCatalog.GetStatus(normalizedSymbol);
+        var sourceName = _configuration["ParticipationCompliance:SourceName"]
+            ?? BistParticipationComplianceCatalog.SourceName;
         var sourceDate = DateTime.TryParse(
             _configuration["ParticipationCompliance:SourceDate"],
             out var parsedSourceDate)
             ? parsedSourceDate
-            : (DateTime?)null;
+            : BistParticipationComplianceCatalog.PeriodStart.ToDateTime(TimeOnly.MinValue);
 
-        if (!section.Exists())
+        decimal? purificationRate = null;
+        if (decimal.TryParse(section["PurificationRatePercent"], out var parsedRate))
         {
-            return new ParticipationComplianceProfile
-            {
-                Symbol = normalizedSymbol,
-                Status = ParticipationComplianceStatus.Unknown,
-                SourceName = sourceName,
-                SourceDate = sourceDate,
-                Note = "Bu hisse için resmi katılım uygunluk profili girilmemiş."
-            };
+            purificationRate = parsedRate;
         }
 
-        var statusText = section["Status"];
-        var status = Enum.TryParse<ParticipationComplianceStatus>(
-            statusText,
-            ignoreCase: true,
-            out var parsedStatus)
-            ? parsedStatus
-            : ParticipationComplianceStatus.Unknown;
-        var purificationRate = decimal.TryParse(section["PurificationRatePercent"], out var parsedRate)
-            ? parsedRate
-            : (decimal?)null;
+        var note = section["Note"];
+        if (string.IsNullOrWhiteSpace(note))
+        {
+            note = BistParticipationComplianceCatalog.GetDefaultNote(normalizedSymbol, status);
+        }
 
         return new ParticipationComplianceProfile
         {
@@ -57,7 +52,7 @@ public sealed class ConfiguredParticipationComplianceProvider : IParticipationCo
             SourceDate = DateTime.TryParse(section["SourceDate"], out var profileDate)
                 ? profileDate
                 : sourceDate,
-            Note = section["Note"] ?? string.Empty
+            Note = note
         };
     }
 }

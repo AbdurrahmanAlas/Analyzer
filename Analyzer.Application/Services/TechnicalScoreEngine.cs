@@ -94,7 +94,7 @@ public static class TechnicalScoreEngine
         {
             var score = BuyMinimumScore;
             reasons.Add($"Kalite filtresi geçildi (hedef vade: {SignalHorizonTradingDays} işlem günü).");
-            reasons.Add("EMA trend + MACD + RSI(48–58) + hacim teyidi.");
+            reasons.Add("EMA trend + MACD + RSI(46–60) + hacim teyidi.");
 
             if (rsi >= 50m && rsi <= 56m)
             {

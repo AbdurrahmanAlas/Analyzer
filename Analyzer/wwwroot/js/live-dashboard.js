@@ -2,7 +2,7 @@
     const config = window.liveDashboardConfig || {};
     const deferLoad = config.deferDataLoad !== false;
     const liveEnabled = !!config.enabled;
-    const intervalSeconds = Math.max(60, Number(config.intervalSeconds) || 120);
+    const intervalSeconds = Math.max(30, Number(config.intervalSeconds) || 45);
 
     const analyzedAtEl = document.getElementById('analyzedAt');
     const marketDataDateEl = document.getElementById('marketDataDate');
@@ -20,6 +20,8 @@
     let secondsUntilRefresh = intervalSeconds;
     let isRefreshing = false;
     let hasLoadedOnce = false;
+    /** Önceki anlık fiyatlar — değişince yeşil/kırmızı flash */
+    const previousLivePrices = new Map();
 
     function formatDateTime(value) {
         const date = new Date(value);
@@ -187,8 +189,9 @@
                                 <div class="fw-semibold">${formatNumber(stock.close, 2)}</div>
                             </div>
                             <div class="col">
-                                <div class="text-muted small">RSI</div>
-                                <div class="fw-semibold">${formatNumber(stock.rsi, 2)}</div>
+                                <div class="text-muted small">Anlık</div>
+                                <div class="fw-semibold">${formatNumber(stock.close, 2)}</div>
+                                <div class="text-muted small">${stock.sessionDayChangePercent != null ? formatNumber(stock.sessionDayChangePercent, 2) + '%' : ''}</div>
                             </div>
                             <div class="col">
                                 <div class="text-muted small">1 Ay</div>
@@ -237,7 +240,20 @@
             return (b.score ?? 0) - (a.score ?? 0);
         });
 
-        stocksTableBody.innerHTML = ordered.map((stock) => `
+        stocksTableBody.innerHTML = ordered.map((stock) => {
+            const prevClose = previousLivePrices.get(stock.symbol);
+            let flashClass = '';
+            if (prevClose != null && Number.isFinite(prevClose) && prevClose !== stock.close) {
+                flashClass = stock.close > prevClose ? 'flash-up' : 'flash-down';
+            }
+            previousLivePrices.set(stock.symbol, stock.close);
+
+            const dayPct = stock.sessionDayChangePercent;
+            const dayPctClass = dayPct == null ? 'text-muted'
+                : dayPct > 0 ? 'text-success'
+                : dayPct < 0 ? 'text-danger' : 'text-muted';
+
+            return `
             <tr data-symbol="${stock.symbol}">
                 <td>
                     <a class="fw-semibold text-decoration-none" href="/Stocks/Details/${stock.symbol}">${stock.symbol}</a>
@@ -255,7 +271,12 @@
                            ${stock.sessionDayChangePercent != null ? `<div class="text-muted small">${formatNumber(stock.sessionDayChangePercent, 2)}%</div>` : ''}`
                         : '<span class="text-muted small">—</span>'}
                 </td>
-                <td class="text-end text-nowrap num">${formatNumber(stock.rsi, 1)}</td>
+                <td class="text-end text-nowrap num">
+                    <span class="live-price fw-bold ${flashClass}">${formatNumber(stock.close, 2)}</span>
+                    ${dayPct != null
+                        ? `<div class="small ${dayPctClass}">${dayPct > 0 ? '+' : ''}${formatNumber(dayPct, 2)}%</div>`
+                        : ''}
+                </td>
                 <td class="text-end text-nowrap num">${formatNumber(stock.monthlyPerformancePercent, 1)}%</td>
                 <td>
                     <span class="badge ${stock.complianceBadge}">${stock.complianceText}</span>
@@ -263,17 +284,18 @@
                 <td class="text-end fw-bold">${stock.score}</td>
                 <td class="text-center signal-col col-bugun" title="${stock.sameDaySummary || ''}">
                     <span class="badge signal-badge ${stock.sameDayRecommendationBadge || 'bg-secondary'}">${stock.sameDayRecommendationText || 'Tut'}</span>
-                    <div class="text-muted small">kapanış</div>
+                    <div class="text-muted small">aynı gün</div>
+                </td>
+                <td class="text-center signal-col">
+                    <span class="badge signal-badge ${stock.shortHorizonRecommendationBadge || 'bg-secondary'}">${stock.shortHorizonRecommendationText || 'Tut'}</span>
+                    <div class="text-muted small">2g · ${stock.shortHorizonScore ?? '-'}</div>
                 </td>
                 <td class="text-center signal-col">
                     <span class="badge signal-badge ${stock.recommendationBadge}">${stock.recommendationText}</span>
                     <div class="text-muted small">10g</div>
                 </td>
-                <td class="text-center signal-col">
-                    <span class="badge signal-badge ${stock.shortHorizonRecommendationBadge || 'bg-secondary'}">${stock.shortHorizonRecommendationText || 'Tut'}</span>
-                    <div class="text-muted small">2-3g · ${stock.shortHorizonScore ?? '-'}</div>
-                </td>
-            </tr>`).join('');
+            </tr>`;
+        }).join('');
     }
 
     function renderTodaySignalChanges(changes) {
@@ -331,6 +353,120 @@
             </div>`;
     }
 
+    function renderNextDayCandidateTable(options) {
+        const {
+            containerId,
+            badgeId,
+            noteId,
+            emptyId,
+            candidates,
+            targetDateText,
+            noteText,
+            emptyMessage,
+            targetLabel
+        } = options;
+
+        const container = document.getElementById(containerId);
+        if (!container) {
+            return;
+        }
+
+        const badge = document.getElementById(badgeId);
+        if (badge && targetDateText) {
+            badge.textContent = `Hedef: ${targetDateText}`;
+        }
+
+        const note = document.getElementById(noteId);
+        if (note && noteText) {
+            note.textContent = noteText;
+        }
+
+        const rows = Array.isArray(candidates) ? candidates : [];
+        if (rows.length === 0) {
+            container.innerHTML = `
+                <div class="alert alert-light mb-0" id="${emptyId}">
+                    ${emptyMessage}
+                </div>`;
+            return;
+        }
+
+        container.innerHTML = `
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Hisse</th>
+                            <th>Sektör</th>
+                            <th class="text-end">Son fiyat</th>
+                            <th class="text-end">Gün %</th>
+                            <th class="text-end">Geçmiş isabet</th>
+                            <th class="text-end">Örnek</th>
+                            <th class="text-end">Güven</th>
+                            <th>Özet</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${rows.map((row) => {
+                            const dayPct = row.sessionDayChangePercent;
+                            const dayClass = dayPct == null ? 'text-muted'
+                                : dayPct > 0 ? 'text-success'
+                                : dayPct < 0 ? 'text-danger' : 'text-muted';
+                            const reasons = Array.isArray(row.reasons) && row.reasons.length
+                                ? row.reasons.join(' · ')
+                                : (row.summary || '');
+                            return `
+                            <tr title="${reasons.replace(/"/g, '&quot;')}">
+                                <td>
+                                    <a class="fw-semibold text-decoration-none" href="/Stocks/Details/${row.symbol}">${row.symbol}</a>
+                                    <div class="text-muted small">${row.name || ''}</div>
+                                </td>
+                                <td><span class="text-nowrap">${row.sector || ''}</span></td>
+                                <td class="text-end fw-semibold">${formatNumber(row.close, 2)}</td>
+                                <td class="text-end ${dayClass}">${dayPct == null ? '—' : ((dayPct > 0 ? '+' : '') + formatNumber(dayPct, 2) + '%')}</td>
+                                <td class="text-end text-success fw-semibold">%${formatNumber(row.hitRatePercent, 0)}</td>
+                                <td class="text-end">${row.sampleCount ?? 0}</td>
+                                <td class="text-end">
+                                    <span class="badge bg-success">~%${row.confidence ?? 0}</span>
+                                </td>
+                                <td class="small text-muted">${row.summary || ''}</td>
+                            </tr>`;
+                        }).join('')}
+                    </tbody>
+                </table>
+            </div>
+            <p class="text-muted small mt-2 mb-0">
+                Hedef gün: <strong>${targetDateText || '—'}</strong>
+                · ${targetLabel}
+                · Yatırım tavsiyesi değildir.
+            </p>`;
+    }
+
+    function renderNextDaySurge(data) {
+        renderNextDayCandidateTable({
+            containerId: 'nextDaySurgeTable',
+            badgeId: 'nextDaySurgeTargetBadge',
+            noteId: 'nextDaySurgeNote',
+            emptyId: 'nextDaySurgeEmpty',
+            candidates: data.nextDaySurgeCandidates,
+            targetDateText: data.nextDaySurgeTargetDateText,
+            noteText: data.nextDaySurgeNote,
+            emptyMessage: 'Şu an katılım uygun ≥+%5 adayı yok (kurulum sıkı). Panel yenilenince tekrar bakar.',
+            targetLabel: 'Kapanış kurulum → sonraki seans ≥+%5'
+        });
+
+        renderNextDayCandidateTable({
+            containerId: 'nextDayPlus2Table',
+            badgeId: 'nextDayPlus2TargetBadge',
+            noteId: 'nextDayPlus2Note',
+            emptyId: 'nextDayPlus2Empty',
+            candidates: data.nextDayPlus2Candidates,
+            targetDateText: data.nextDaySurgeTargetDateText,
+            noteText: data.nextDayPlus2Note,
+            emptyMessage: 'Şu an katılım uygun ≥+%1 adayı yok. Panel yenilenince tekrar bakar.',
+            targetLabel: 'Kapanış kurulum → sonraki seans ≥+%1'
+        });
+    }
+
     function applyDashboardData(data) {
         if (analyzedAtEl) {
             analyzedAtEl.textContent = formatDateTime(data.analyzedAt);
@@ -338,6 +474,16 @@
 
         if (marketDataDateEl) {
             marketDataDateEl.textContent = formatDate(data.marketDataDate);
+        }
+
+        const sameDayColHeader = document.getElementById('sameDayColHeader');
+        if (sameDayColHeader) {
+            sameDayColHeader.textContent = data.sameDayColumnLabel || formatDate(data.marketDataDate).slice(0, 5);
+        }
+
+        const shortHorizonColHeader = document.getElementById('shortHorizonColHeader');
+        if (shortHorizonColHeader) {
+            shortHorizonColHeader.textContent = data.shortHorizonColumnLabel || '2g';
         }
 
         if (errorBanner) {
@@ -353,6 +499,7 @@
         updateStats(data);
         updateCharts(data);
         renderTable(data.stocks);
+        renderNextDaySurge(data);
         renderTopOpportunities(data.topOpportunities && data.topOpportunities.length
             ? data.topOpportunities
             : data.stocks);

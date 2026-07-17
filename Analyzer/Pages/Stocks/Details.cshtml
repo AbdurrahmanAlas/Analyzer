@@ -15,7 +15,15 @@
     <a class="btn btn-outline-primary" asp-page="/Index">Analiz Paneline Dön</a>
 </div>
 
-<div class="alert @(Model.Stock.ParticipationCompliance.IsCompliant ? "alert-success" : "alert-danger")" role="alert">
+@{
+    var complianceAlertClass = Model.Stock.ParticipationCompliance.Status switch
+    {
+        Analyzer.Domain.Enums.ParticipationComplianceStatus.Compliant => "alert-success",
+        Analyzer.Domain.Enums.ParticipationComplianceStatus.NonCompliant => "alert-danger",
+        _ => "alert-secondary"
+    };
+}
+<div class="alert @complianceAlertClass" role="alert">
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
         <div>
             <strong>

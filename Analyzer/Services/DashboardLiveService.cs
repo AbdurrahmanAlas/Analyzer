@@ -6,7 +6,7 @@ namespace Analyzer.Services;
 
 public sealed class DashboardLiveService : IDashboardLiveService
 {
-    private const string CacheKey = "live-dashboard-v12";
+    private const string CacheKey = "live-dashboard-v15-plus1";
 
     private readonly IMemoryCache _cache;
     private readonly IStockAnalysisService _stockAnalysisService;

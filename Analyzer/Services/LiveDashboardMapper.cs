@@ -38,6 +38,53 @@ public static class LiveDashboardMapper
             .Select(MapRow)
             .ToList();
 
+        var nextDayTarget = BistMarketHours.GetNextTradingSessionDate();
+        var nextDaySurge = dashboard.Results
+            .Where(x => x.ParticipationCompliance.IsCompliant && x.NextDaySurgeCandidate)
+            .OrderByDescending(x => x.NextDaySurgeHitRatePercent)
+            .ThenByDescending(x => x.NextDaySurgeConfidence)
+            .ThenByDescending(x => x.NextDaySurgeSampleCount)
+            .Take(12)
+            .Select(x => new NextDaySurgeRow
+            {
+                Symbol = x.Symbol,
+                Name = x.Name,
+                Sector = x.Sector,
+                Close = x.Close,
+                SessionDayChangePercent = x.SessionDayChangePercent,
+                Confidence = x.NextDaySurgeConfidence,
+                HitRatePercent = x.NextDaySurgeHitRatePercent,
+                SampleCount = x.NextDaySurgeSampleCount,
+                TargetMovePercent = NextDaySurgeAdvisor.TargetMovePercent5,
+                Summary = x.NextDaySurgeSummary,
+                Reasons = x.NextDaySurgeReasons,
+                AnalysisDateText = x.AnalysisDate.ToString("dd.MM.yyyy")
+            })
+            .ToList();
+
+        var nextDayPlus2 = dashboard.Results
+            .Where(x => x.ParticipationCompliance.IsCompliant && x.NextDayPlus2Candidate)
+            .OrderByDescending(x => x.NextDayPlus2HitRatePercent)
+            .ThenByDescending(x => x.NextDayPlus2Confidence)
+            .ThenByDescending(x => x.NextDayPlus2SampleCount)
+            .Take(15)
+            .Select(x => new NextDaySurgeRow
+            {
+                Symbol = x.Symbol,
+                Name = x.Name,
+                Sector = x.Sector,
+                Close = x.Close,
+                SessionDayChangePercent = x.SessionDayChangePercent,
+                Confidence = x.NextDayPlus2Confidence,
+                HitRatePercent = x.NextDayPlus2HitRatePercent,
+                SampleCount = x.NextDayPlus2SampleCount,
+                TargetMovePercent = NextDaySurgeAdvisor.TargetMovePercent2,
+                Summary = x.NextDayPlus2Summary,
+                Reasons = x.NextDayPlus2Reasons,
+                AnalysisDateText = x.AnalysisDate.ToString("dd.MM.yyyy")
+            })
+            .ToList();
+
         return new LiveDashboardResponse
         {
             AnalyzedAt = dashboard.AnalyzedAt == default ? DateTime.Now : dashboard.AnalyzedAt,
@@ -53,14 +100,23 @@ public static class LiveDashboardMapper
             AverageScore = filtered.Count == 0 ? 0 : Math.Round(filtered.Average(x => (decimal)x.Score), 0),
             CompliantCount = filtered.Count(x => x.ParticipationCompliance.IsCompliant),
             SignalHorizonNote =
-                "Kâr odaklı ana sinyal: 10g Al/Güçlü Al (güncel ~%60 isabet, ort. getiri pozitif). Bugün = aynı gün Tut/Sat.",
+                "Her yenilemede tahmin güncellenir. Sarı tarih = aynı gün (10→kapanış). 10g = ana plan. 2g = iki işlem günü.",
             BacktestNote =
-                "Varsayılan: skor≥85, 10 işlem günü. 3 gün = kısa motor (~%55–60). Rakamlar geçmiş ölçüm; garanti değil.",
+                "Varsayılan: skor≥85, 10 işlem günü. 2g kısa motor ayrı. Rakamlar geçmiş ölçüm; garanti değil.",
+            SameDayColumnLabel = BistMarketHours.GetSessionDate().ToString("dd.MM"),
+            ShortHorizonColumnLabel = "2g",
             Stocks = filtered.Select(MapRow).ToList(),
             TopOpportunities = top,
             SectorPerformance = sectorPerformance,
             IsSessionOpen = isSessionOpen,
-            TodaySignalChanges = todaySignalChanges
+            TodaySignalChanges = todaySignalChanges,
+            NextDaySurgeCandidates = nextDaySurge,
+            NextDaySurgeTargetDateText = nextDayTarget.ToString("dd.MM.yyyy"),
+            NextDaySurgeNote =
+                "Sadece katılım uygun. Kapanış kurulumundan ertesi gün ≥+%5; geçmiş isabet ≥%70. Seyrek sinyal. Garanti değil.",
+            NextDayPlus2Candidates = nextDayPlus2,
+            NextDayPlus2Note =
+                "Sadece katılım uygun. Ertesi gün ≥+%1; geçmiş isabet ≥%70. Garanti değil."
         };
     }
 

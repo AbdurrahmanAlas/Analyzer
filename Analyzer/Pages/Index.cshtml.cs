@@ -50,8 +50,8 @@ namespace Analyzer.Pages
             // Sayfa aninda acilsin; veri /api/dashboard/live uzerinden JS ile gelir.
             LiveRefreshEnabled = _configuration.GetValue("LiveRefresh:Enabled", true);
             LiveRefreshIntervalSeconds = Math.Clamp(
-                _configuration.GetValue("LiveRefresh:IntervalSeconds", 120),
-                60,
+                _configuration.GetValue("LiveRefresh:IntervalSeconds", 45),
+                30,
                 600);
             IsSessionOpen = BistMarketHours.IsSessionOpen();
             DeferDataLoad = true;

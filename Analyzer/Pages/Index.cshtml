@@ -143,6 +143,52 @@
     </div>
 </section>
 
+<section class="mb-4" id="nextDaySurgeSection">
+    <div class="card shadow-sm border-0 border-start border-4 border-success">
+        <div class="card-body">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                <h2 class="h5 mb-0">Ertesi gün ≥+%5 adayları <span class="text-muted fw-normal">(katılım uygun)</span></h2>
+                <span class="badge bg-success-subtle text-success border border-success-subtle" id="nextDaySurgeTargetBadge">
+                    Hedef: @Analyzer.Application.BistMarketHours.GetNextTradingSessionDate().ToString("dd.MM.yyyy")
+                </span>
+            </div>
+            <p class="text-muted small mb-3" id="nextDaySurgeNote">
+                Kapanış kurulumundan sonraki işlem günü ≥+%5 yükseliş adayı.
+                Yalnızca <strong>katılım uygun</strong> hisseler; sinyal için bu hissede geçmiş isabet ≥%70 gerekir.
+                Liste seyrek çıkar — bu bilerek. Garanti değildir.
+            </p>
+            <div id="nextDaySurgeTable">
+                <div class="alert alert-light mb-0" id="nextDaySurgeEmpty">
+                    Şu an katılım uygun ≥+%5 adayı yok (kurulum sıkı). Panel yenilenince tekrar bakar.
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section class="mb-4" id="nextDayPlus2Section">
+    <div class="card shadow-sm border-0 border-start border-4 border-primary">
+        <div class="card-body">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                <h2 class="h5 mb-0">Ertesi gün ≥+%1 adayları <span class="text-muted fw-normal">(katılım uygun)</span></h2>
+                <span class="badge bg-primary-subtle text-primary border border-primary-subtle" id="nextDayPlus2TargetBadge">
+                    Hedef: @Analyzer.Application.BistMarketHours.GetNextTradingSessionDate().ToString("dd.MM.yyyy")
+                </span>
+            </div>
+            <p class="text-muted small mb-3" id="nextDayPlus2Note">
+                Kapanış kurulumundan sonraki işlem günü ≥+%1 yükseliş adayı.
+                Yalnızca <strong>katılım uygun</strong> hisseler; geçmiş isabet ≥%70.
+                Garanti değildir.
+            </p>
+            <div id="nextDayPlus2Table">
+                <div class="alert alert-light mb-0" id="nextDayPlus2Empty">
+                    Şu an katılım uygun ≥+%1 adayı yok. Panel yenilenince tekrar bakar.
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
         <div class="row g-3 mb-4">
             <div class="col-md-4">
                 <div class="card h-100 shadow-sm border-success">
@@ -162,9 +208,10 @@
                         <div class="fw-semibold mb-1">Nasıl kullan (Pazartesi planı)</div>
                         <ol class="mb-2 small text-muted ps-3">
                             <li>~10:15 panel aç → Ctrl+F5 → önce <strong>10g = Al / Güçlü Al</strong>.</li>
+                            <li>Üstteki <strong>≥+%5</strong> / <strong>≥+%1</strong> ertesi gün tablolarına bak (yalnız katılım uygun).</li>
                             <li>İstersen katılım filtresi aç. Hisse detayına bak, mantıklıysa al.</li>
-                            <li>Aynı gün çıkacaksan sarı <strong>Bugün</strong> sütununa bak (Tut / Sat / Güçlü Sat).</li>
-                            <li><strong>2-3g</strong> ek fikirdir; isabet ~%55–60 — ana plan yapma.</li>
+                            <li>Aynı gün kâr için sarı <strong>tarih</strong> sütununa bak (Al/Sat tahmini; her yenilemede güncellenir).</li>
+                            <li><strong>2g</strong> = iki işlem günü fikir; <strong>10g</strong> ana plandır.</li>
                             <li>Stop’u sen koy. Yatırım tavsiyesi değildir.</li>
                         </ol>
                         <p class="mb-0 small text-muted">
@@ -324,7 +371,8 @@
             <div>
                 <h2 class="h4 mb-1">Tüm Hisseler</h2>
                 <p class="stocks-hint mb-0">
-                    Öncelik: <strong>10g Al</strong> · Sarı <strong>Bugün</strong> = aynı gün çıkış · 2-3g = düşük isabetli ek fikir.
+                    Öncelik: <strong>10g Al</strong> · Sarı <strong>tarih</strong> = aynı gün · <strong>2g</strong> / <strong>10g</strong> vadeler.
+                    <span class="text-muted">Anlık fiyat panel yenilenince güncellenir (RSI arka planda hesaplanır).</span>
                 </p>
             </div>
         </div>
@@ -341,13 +389,13 @@
                         <th class="text-end">Düşük</th>
                         <th class="text-end">Kapanış</th>
                         <th>Gün İçi</th>
-                        <th class="text-end">RSI</th>
+                        <th class="text-end">Anlık</th>
                         <th class="text-end">1 Ay</th>
                         <th>Katılım</th>
                         <th class="text-end">Skor</th>
-                        <th class="text-center signal-col col-bugun">Bugün</th>
+                        <th class="text-center signal-col col-bugun" id="sameDayColHeader">@Analyzer.Application.BistMarketHours.GetSessionDate().ToString("dd.MM")</th>
+                        <th class="text-center signal-col" id="shortHorizonColHeader">2g</th>
                         <th class="text-center signal-col">10g</th>
-                        <th class="text-center signal-col">2-3g</th>
                     </tr>
                 </thead>
                 <tbody id="stocksTableBody">

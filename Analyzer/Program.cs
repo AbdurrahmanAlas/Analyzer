@@ -28,29 +28,17 @@ static Dictionary<string, string?> CreatePortableFallbackConfiguration() => new(
         ["LocalApp:OpenBrowserOnStart"] = "true",
         ["LocalApp:Url"] = "http://127.0.0.1:8788",
         ["LiveRefresh:Enabled"] = "true",
-        ["LiveRefresh:IntervalSeconds"] = "90",
-        ["LiveRefresh:CacheSeconds"] = "90",
+        ["LiveRefresh:IntervalSeconds"] = "45",
+        ["LiveRefresh:CacheSeconds"] = "30",
         ["Hangfire:EnableServer"] = "false",
     ["Hangfire:EnableDashboard"] = "false",
     ["Hangfire:DashboardPath"] = "/jobs",
     ["Hangfire:DailySyncCron"] = "0 19 * * 1-5",
     ["Hangfire:SyncTradingDays"] = "260",
-    ["ParticipationCompliance:SourceName"] = "Manuel Katılım Uygunluk Listesi (aday)",
-    ["ParticipationCompliance:SourceDate"] = "2026-07-12",
-    ["ParticipationCompliance:Profiles:AKBNK:Status"] = "NonCompliant",
-    ["ParticipationCompliance:Profiles:AKBNK:Note"] = "Banka; katılım uygun değil.",
-    ["ParticipationCompliance:Profiles:GARAN:Status"] = "NonCompliant",
-    ["ParticipationCompliance:Profiles:GARAN:Note"] = "Banka; katılım uygun değil.",
-    ["ParticipationCompliance:Profiles:ISCTR:Status"] = "NonCompliant",
-    ["ParticipationCompliance:Profiles:ISCTR:Note"] = "Banka; katılım uygun değil.",
-    ["ParticipationCompliance:Profiles:YKBNK:Status"] = "NonCompliant",
-    ["ParticipationCompliance:Profiles:YKBNK:Note"] = "Banka; katılım uygun değil.",
-    ["ParticipationCompliance:Profiles:HALKB:Status"] = "NonCompliant",
-    ["ParticipationCompliance:Profiles:HALKB:Note"] = "Banka; katılım uygun değil.",
-    ["ParticipationCompliance:Profiles:VAKBN:Status"] = "NonCompliant",
-    ["ParticipationCompliance:Profiles:VAKBN:Note"] = "Banka; katılım uygun değil.",
-    ["ParticipationCompliance:Profiles:SKBNK:Status"] = "NonCompliant",
-    ["ParticipationCompliance:Profiles:SKBNK:Note"] = "Banka; katılım uygun değil."
+    ["ParticipationCompliance:SourceName"] = "BIST Katılım Tüm (XKTUM)",
+    ["ParticipationCompliance:SourceDate"] = "2026-05-01",
+    ["ParticipationCompliance:Profiles:CCOLA:Note"] =
+        "Coca-Cola İçecek; BIST Katılım Tüm endeksinde yer almıyor — katılım uygun değil."
 };
 
 static bool CanConnectToDatabase(string connectionString, bool useSqlite)

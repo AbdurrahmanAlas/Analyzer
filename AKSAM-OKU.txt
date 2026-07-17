@@ -9,19 +9,19 @@ Başlat: Analyzer-Local-Baslat.cmd  (veya Visual Studio F5)
    - isabet ~%60
    - ortalama getiri ~+%1,4 / işlem
    (Eski ~%85–87 iddiası az hisseyle çıkmıştı; geniş listede dürüst rakam budur.)
-2) "Bugün" (sarı) = aynı gün Tut/Sat/Güçlü Sat (sabah aldıysan kapanış uyarısı)
-3) "2-3g" = ek fikir (~%55–60) — ana plan yapma
+2) Sarı tarih sütunu = aynı gün tahmini Al/Sat/Tut (10'da al → kapanış; her yenilemede değişebilir)
+3) "2g" = iki işlem günü fikir — ana plan yapma
 
 ## Pazartesi rutin
 - 10:15 panel aç, Ctrl+F5
 - İstersen "Sadece katılım uygun"
 - 10g Al’lara bak → hisse detay → kendi stop’unla al
-- Gün içinde Bugün sütununu izle (~90 sn yenilenir)
+- Gün içinde sarı tarih sütununu izle (~90 sn yenilenir)
 - Hafta sonu çoğu hisse Tut olabilir (normal)
 
 ## Teknik durum (hazırlandı)
 - 81 hisse takip
-- Katılım profilleri 81/81 (bankalar uygun değil; diğerleri aday — resmi listeyle teyit)
+- Katılım: BIST XKTUM (01.05–30.09.2026) — 28 uygun / 53 uygun değil (CCOLA, banka, holding vb. dahil)
 - Canlı yenileme 90 sn / önbellek 90 sn
 - Sayfa anında açılır; veri /api/dashboard/live ile dolar
 - Çelişki kuralı: gün düşüşte değilken Sat yok (10g/2-3g)
@@ -46,7 +46,7 @@ Başlat: Analyzer-Local-Baslat.cmd  (veya Visual Studio F5)
 ## Akşam kontrol checklist
 [ ] http://127.0.0.1:8788 açılıyor mu?
 [ ] Tablo ~81 hisse doluyor mu?
-[ ] Bugün / 10g / 2-3g sütunları görünüyor mu?
+[ ] Tarih / 10g / 2g sütunları görünüyor mu?
 [ ] /Backtest çalışıyor mu?
 [ ] Katılım filtresi dolu mu?
 [ ] AKSAM-OKU.txt ile bu özet uyumlu mu?

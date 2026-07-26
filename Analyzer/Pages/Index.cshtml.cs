@@ -68,10 +68,10 @@ namespace Analyzer.Pages
             {
                 SignalRecommendation.StrongBuy => "Güçlü Al",
                 SignalRecommendation.Buy => "Al",
-                SignalRecommendation.Hold => "Tut",
+                SignalRecommendation.Hold => "Bekle",
                 SignalRecommendation.Sell => "Sat",
                 SignalRecommendation.StrongSell => "Güçlü Sat",
-                _ => "Tut"
+                _ => "Bekle"
             };
         }
 

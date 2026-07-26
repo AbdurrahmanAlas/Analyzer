@@ -175,3 +175,387 @@ main {
     max-width: 1560px;
   }
 }
+
+/* Katılım günlük plan + pano — açık mavi, göz yormayan */
+.katilim-plan-card {
+  background: linear-gradient(145deg, #eff6ff 0%, #e0f2fe 48%, #f0f9ff 100%);
+  color: #0f172a;
+  border-radius: 1rem;
+  border: 1px solid rgba(14, 165, 233, 0.28) !important;
+}
+
+.katilim-plan-title {
+  color: #0c4a6e;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.katilim-plan-sub {
+  color: #64748b;
+  font-weight: 500;
+  font-size: 0.92em;
+}
+
+.katilim-mode-badge {
+  background: #0284c7;
+  color: #fff;
+  font-weight: 600;
+  padding: 0.4em 0.7em;
+}
+
+.katilim-plan-summary {
+  color: #0f172a;
+  font-weight: 700;
+  font-size: 0.98rem;
+}
+
+.katilim-plan-steps {
+  color: #475569;
+  font-size: 0.875rem;
+  padding-left: 1.15rem;
+  margin-bottom: 0;
+}
+
+.katilim-plan-steps strong {
+  color: #0369a1;
+}
+
+.katilim-clock-box {
+  background: #fff;
+  border: 1px solid #bae6fd;
+  border-radius: 0.75rem;
+  padding: 0.8rem 1rem;
+  height: 100%;
+  box-shadow: 0 1px 2px rgba(14, 165, 233, 0.08);
+}
+
+.katilim-clock-sell {
+  background: #fff7ed;
+  border-color: #fdba74;
+}
+
+.katilim-clock-label {
+  color: #64748b;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.katilim-clock-value {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  margin-top: 0.15rem;
+}
+
+.katilim-clock-value.buy {
+  font-size: 1.55rem;
+  color: #047857;
+}
+
+.katilim-clock-value.sell {
+  font-size: 1.25rem;
+  color: #c2410c;
+}
+
+.katilim-clock-value.date {
+  font-size: 1rem;
+  color: #0c4a6e;
+}
+
+.katilim-clock-hint {
+  color: #94a3b8;
+  font-size: 0.72rem;
+  margin-top: 0.15rem;
+}
+
+.katilim-plan-table-wrap {
+  background: #fff;
+  border-radius: 0.75rem;
+  overflow: hidden;
+  border: 1px solid #cbd5e1;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+.katilim-plan-table {
+  --bs-table-bg: transparent;
+  margin-bottom: 0;
+  color: #0f172a;
+}
+
+.katilim-plan-table thead th {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #475569;
+  font-weight: 700;
+  background: #f8fafc;
+  border-bottom: 2px solid #e2e8f0;
+  padding-top: 0.7rem;
+  padding-bottom: 0.7rem;
+}
+
+.katilim-plan-table tbody td {
+  padding-top: 0.7rem;
+  padding-bottom: 0.7rem;
+  border-color: #e2e8f0;
+  vertical-align: middle;
+}
+
+.katilim-plan-table tbody tr.tone-strong {
+  background: linear-gradient(90deg, #d1fae5 0%, #ecfdf5 45%, #fff 100%);
+}
+
+.katilim-plan-table tbody tr.tone-al {
+  background: linear-gradient(90deg, #bae6fd 0%, #e0f2fe 45%, #fff 100%);
+}
+
+.katilim-plan-table .badge {
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 0.4em 0.65em;
+  letter-spacing: 0.01em;
+}
+
+.katilim-plan-table .badge.bg-success {
+  background-color: #059669 !important;
+}
+
+.katilim-plan-table .badge.bg-primary {
+  background-color: #0284c7 !important;
+}
+
+.katilim-plan-table a {
+  color: #0f172a;
+  font-weight: 800;
+}
+
+.katilim-plan-foot {
+  color: #64748b;
+}
+
+.katilim-plan-foot strong {
+  color: #0c4a6e;
+}
+
+.katilim-plan-foot .sell-em {
+  color: #b91c1c;
+}
+
+.katilim-time {
+  display: inline-block;
+  min-width: 3.5rem;
+  padding: 0.28rem 0.55rem;
+  border-radius: 0.45rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.98rem;
+}
+
+.katilim-time.buy {
+  background: #d1fae5;
+  color: #065f46;
+  border: 1px solid #6ee7b7;
+}
+
+.katilim-time.sell {
+  background: #fee2e2;
+  color: #991b1b;
+  border: 1px solid #fca5a5;
+}
+
+.katilim-gain {
+  display: inline-block;
+  padding: 0.18rem 0.4rem;
+  border-radius: 0.35rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.78rem;
+  background: #ecfdf5;
+  color: #047857;
+  border: 1px solid #6ee7b7;
+  white-space: nowrap;
+  line-height: 1.2;
+}
+
+.katilim-metrics {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  vertical-align: middle;
+}
+
+.katilim-hit {
+  display: inline-block;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #64748b;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  line-height: 1.1;
+}
+
+.panel-hero h1 {
+  color: #0c4a6e;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.filter-bar,
+.stat-card {
+  border-radius: 0.75rem;
+  background: #fff;
+}
+
+.katilim-board-card {
+  background: linear-gradient(160deg, #f0f9ff 0%, #ecfeff 40%, #f0fdf4 100%);
+  border-radius: 1rem;
+  border: 1px solid rgba(14, 165, 233, 0.22) !important;
+}
+
+.katilim-pill {
+  background: linear-gradient(90deg, #0ea5e9, #14b8a6);
+  color: #fff;
+  font-weight: 700;
+}
+
+.katilim-board-table thead th {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #0369a1;
+  font-weight: 700;
+  border-bottom: 2px solid rgba(14, 165, 233, 0.25);
+}
+
+.katilim-board-table tbody tr {
+  transition: box-shadow 0.15s ease;
+}
+
+.katilim-board-table tbody tr.tone-strong {
+  background: linear-gradient(90deg, #6ee7b7, #a7f3d0 50%, #ecfdf5);
+}
+
+.katilim-board-table tbody tr.tone-al {
+  background: linear-gradient(90deg, #7dd3fc, #bae6fd 50%, #f0f9ff);
+}
+
+.katilim-board-table tbody tr.tone-up {
+  background: linear-gradient(90deg, rgba(52, 211, 153, 0.35), transparent);
+}
+
+.katilim-board-table tbody tr.tone-down {
+  background: linear-gradient(90deg, rgba(251, 113, 133, 0.28), transparent);
+}
+
+.katilim-board-table tbody tr.tone-neutral {
+  background: rgba(255, 255, 255, 0.7);
+}
+
+.katilim-board-table tbody tr:hover {
+  box-shadow: inset 3px 0 0 #0284c7;
+}
+
+.katilim-board-table .badge.bg-success {
+  background-color: #059669 !important;
+  font-weight: 700;
+}
+
+.katilim-board-table .badge.bg-primary {
+  background-color: #0284c7 !important;
+  font-weight: 700;
+}
+
+.katilim-board-table a {
+  font-weight: 800;
+  color: #0f172a;
+}
+
+/* Gün başı tek sefer */
+.morning-oneshot-card {
+  background: linear-gradient(145deg, #fff7ed 0%, #ecfeff 55%, #f0fdf4 100%);
+  border-radius: 1rem;
+  border: 1px solid rgba(15, 118, 110, 0.2) !important;
+}
+
+.morning-buy-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.85rem 1rem;
+  border-radius: 0.75rem;
+  background: #065f46;
+  color: #ecfdf5;
+}
+
+.morning-buy-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: rgba(255, 255, 255, 0.18);
+  padding: 0.2rem 0.5rem;
+  border-radius: 0.35rem;
+}
+
+.morning-buy-text {
+  font-weight: 700;
+  font-size: 1.05rem;
+}
+
+.morning-alarm-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.morning-alarm-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem 1rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: 0.65rem;
+  background: rgba(255, 255, 255, 0.85);
+  border: 1px solid rgba(15, 118, 110, 0.12);
+}
+
+.morning-alarm-item.done {
+  opacity: 0.55;
+  text-decoration: line-through;
+}
+
+.morning-alarm-item input[type="checkbox"] {
+  width: 1.15rem;
+  height: 1.15rem;
+  accent-color: #0f766e;
+  cursor: pointer;
+}
+
+.morning-alarm-symbol {
+  font-weight: 800;
+  min-width: 4.5rem;
+  color: #0f172a;
+}
+
+.morning-alarm-times {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.morning-alarm-times .buy {
+  color: #065f46;
+}
+
+.morning-alarm-times .sell {
+  color: #b91c1c;
+}
+
+.morning-copy-ok {
+  background: #065f46 !important;
+}

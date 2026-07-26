@@ -13,8 +13,8 @@ namespace Analyzer.Application.Services;
 public static class TechnicalScoreEngine
 {
     public const int SignalHorizonTradingDays = 10;
-    public const int BuyMinimumScore = 85;
-    public const int StrongBuyMinimumScore = 92;
+    public const int BuyMinimumScore = 88;
+    public const int StrongBuyMinimumScore = 94;
 
     public sealed record ScoreResult(
         int Score,
@@ -69,13 +69,13 @@ public static class TechnicalScoreEngine
         var weekNotDown = weeklyPerformance >= 0m;
         var mediumTrendBroken = !aboveEma200 && monthlyPerformance < -8m;
 
-        // Sıkı Al filtresi — az sinyal, yüksek isabet (aşırı gevşetme yok)
-        var rsiOk = rsi >= 46m && rsi <= 60m;
-        var notExtended = latest.Close <= bollingerUpper * 0.992m;
-        var healthyWeekly = weeklyPerformance >= 0.4m && weeklyPerformance <= 5m;
-        var healthyMonthly = monthlyPerformance >= 0.5m && monthlyPerformance <= 15m;
-        var volumeOk = volumeChange >= 0m;
-        var controlledDay = dayPerformance >= -0.5m && dayPerformance <= 5.5m;
+        // Sıkı Al filtresi — az sinyal, yüksek isabet
+        var rsiOk = rsi >= 48m && rsi <= 56m;
+        var notExtended = latest.Close <= bollingerUpper * 0.988m;
+        var healthyWeekly = weeklyPerformance >= 0.6m && weeklyPerformance <= 4.5m;
+        var healthyMonthly = monthlyPerformance >= 1m && monthlyPerformance <= 12m;
+        var volumeOk = volumeChange >= 10m;
+        var controlledDay = dayPerformance >= 0m && dayPerformance <= 4.5m;
 
         var qualityPass =
             aboveEma50 &&
@@ -94,30 +94,30 @@ public static class TechnicalScoreEngine
         {
             var score = BuyMinimumScore;
             reasons.Add($"Kalite filtresi geçildi (hedef vade: {SignalHorizonTradingDays} işlem günü).");
-            reasons.Add("EMA trend + MACD + RSI(46–60) + hacim teyidi.");
+            reasons.Add("EMA trend + MACD>0 + RSI(48–56) + hacim ≥%10.");
 
-            if (rsi >= 50m && rsi <= 56m)
+            if (rsi >= 50m && rsi <= 54m)
             {
-                score += 4;
+                score += 3;
                 reasons.Add("RSI ideal giriş bandında.");
             }
 
-            if (volumeChange >= 15m)
+            if (volumeChange >= 20m)
             {
                 score += 4;
                 reasons.Add("Hacim güçlü.");
             }
 
-            if (weeklyPerformance >= 1m && weeklyPerformance <= 3.5m)
+            if (weeklyPerformance >= 1m && weeklyPerformance <= 3.0m)
             {
-                score += 3;
+                score += 2;
                 reasons.Add("Kısa vade kontrollü yükseliş.");
             }
 
-            if (sectorPerformancePercent is >= 2m)
+            if (sectorPerformancePercent is >= 2m && volumeChange >= 15m)
             {
                 score += 3;
-                reasons.Add("Sektör rüzgârı olumlu.");
+                reasons.Add("Sektör + hacim teyidi.");
             }
             else if (sectorPerformancePercent is < -2m)
             {

@@ -11,8 +11,10 @@ public static class NextDaySurgeAdvisor
 {
     public const decimal TargetMovePercent5 = 5m;
     public const decimal TargetMovePercent2 = 1m;
-    public const decimal MinHistoricalHitRatePercent = 70m;
-    public const int MinHistoricalSamples = 6;
+    public const decimal MinHistoricalHitRatePercent = 75m;
+    /// <summary>+%1 hedefi daha kolay → daha yüksek isabet ister.</summary>
+    public const decimal MinHistoricalHitRatePercentMild = 80m;
+    public const int MinHistoricalSamples = 8;
     public const int LookbackBars = 120;
 
     /// <summary>Geriye uyum — %5 hedef.</summary>
@@ -55,7 +57,10 @@ public static class NextDaySurgeAdvisor
         }
 
         var hitRate = samples == 0 ? 0m : Math.Round(100m * hits / samples, 1);
-        if (hitRate < MinHistoricalHitRatePercent)
+        var minHit = targetMovePercent >= 4.5m
+            ? MinHistoricalHitRatePercent
+            : MinHistoricalHitRatePercentMild;
+        if (hitRate < minHit)
         {
             return new SurgeResult(
                 false,
@@ -63,14 +68,14 @@ public static class NextDaySurgeAdvisor
                 hitRate,
                 samples,
                 targetMovePercent,
-                $"Kurulum var; geçmiş isabet %{hitRate:N0} (eşik %{MinHistoricalHitRatePercent:N0}).",
+                $"Kurulum var; geçmiş isabet %{hitRate:N0} (eşik %{minHit:N0}).",
                 [$"Geçmiş: {hits}/{samples} kez ertesi gün ≥+%{targetMovePercent:N0}."]);
         }
 
         var reasons = BuildReasons(prices, signalIndex);
         var confidence = Math.Clamp(
             (int)Math.Round(hitRate) + Math.Min(10, samples - MinHistoricalSamples),
-            70,
+            75,
             95);
 
         reasons.Insert(0,
@@ -153,28 +158,35 @@ public static class NextDaySurgeAdvisor
         var dayPct = ((bar.Close - prevClose) / prevClose) * 100m;
         var isAggressive = targetMovePercent >= 4.5m;
 
-        var minDay = isAggressive ? 1.8m : 0.7m;
-        var maxDay = isAggressive ? 7.5m : 5.5m;
+        var minDay = isAggressive ? 2.0m : 1.0m;
+        var maxDay = isAggressive ? 6.5m : 4.5m;
         if (dayPct < minDay || dayPct > maxDay)
         {
             return false;
         }
 
         var rangePos = (bar.Close - bar.Low) / (bar.High - bar.Low);
-        if (rangePos < (isAggressive ? 0.62m : 0.52m))
+        if (rangePos < (isAggressive ? 0.65m : 0.58m))
+        {
+            return false;
+        }
+
+        var fadeFromHigh = ((bar.High - bar.Close) / bar.High) * 100m;
+        if (fadeFromHigh > (isAggressive ? 1.8m : 2.2m))
         {
             return false;
         }
 
         var volumeChange = VolumeChangeAt(prices, index, 10);
-        if (volumeChange < (isAggressive ? 55m : 30m))
+        if (volumeChange < (isAggressive ? 60m : 45m))
         {
             return false;
         }
 
         var rsi = RsiWilder(closes, 14);
-        var rsiLo = isAggressive ? 52m : 48m;
-        var rsiHi = isAggressive ? 78m : 76m;
+        // Aşırı alımda devam etme — dar RSI
+        var rsiLo = isAggressive ? 52m : 50m;
+        var rsiHi = isAggressive ? 68m : 62m;
         if (rsi < rsiLo || rsi > rsiHi)
         {
             return false;
@@ -182,7 +194,14 @@ public static class NextDaySurgeAdvisor
 
         var ema10 = Ema(closes, 10);
         var ema20 = Ema(closes, 20);
-        if (bar.Close < ema10 || ema10 < ema20)
+        var ema50 = Ema(closes, 50);
+        if (bar.Close < ema10 || ema10 < ema20 || bar.Close < ema20 || ema20 < ema50)
+        {
+            return false;
+        }
+
+        var (macd, macdSignal) = Macd(closes);
+        if (macd <= macdSignal || macd <= 0m)
         {
             return false;
         }
@@ -190,13 +209,13 @@ public static class NextDaySurgeAdvisor
         var prevDayPct = index >= 2 && prices[index - 2].Close > 0
             ? ((prevClose - prices[index - 2].Close) / prices[index - 2].Close) * 100m
             : 0m;
-        if (prevDayPct > (isAggressive ? 6m : 5m))
+        if (prevDayPct > (isAggressive ? 5m : 4m))
         {
             return false;
         }
 
         var fiveDay = Performance(closes, 5);
-        if (fiveDay > (isAggressive ? 18m : 14m))
+        if (fiveDay < 0.5m || fiveDay > (isAggressive ? 14m : 10m))
         {
             return false;
         }
@@ -218,7 +237,7 @@ public static class NextDaySurgeAdvisor
         [
             $"Gün +%{dayPct:N1}, kapanış aralığın üstünde (%{rangePos:N0}).",
             $"Hacim ortalamaya göre +%{vol:N0}.",
-            $"RSI {rsi:N0}, EMA10>EMA20 trend teyidi."
+            $"RSI {rsi:N0}, EMA10>EMA20>EMA50 + MACD>0 teyidi."
         ];
     }
 
@@ -291,5 +310,27 @@ public static class NextDaySurgeAdvisor
         for (var i = period; i < values.Count; i++)
             ema = ((values[i] - ema) * m) + ema;
         return ema;
+    }
+
+    private static (decimal Macd, decimal Signal) Macd(IReadOnlyList<decimal> closes)
+    {
+        var e12 = EmaSeries(closes, 12);
+        var e26 = EmaSeries(closes, 26);
+        var macd = e12.Zip(e26, (a, b) => a - b).ToList();
+        return (macd[^1], Ema(macd, 9));
+    }
+
+    private static IReadOnlyList<decimal> EmaSeries(IReadOnlyList<decimal> values, int period)
+    {
+        if (values.Count == 0) return Array.Empty<decimal>();
+        var m = 2m / (period + 1);
+        var ema = values[0];
+        var list = new List<decimal>(values.Count);
+        foreach (var v in values)
+        {
+            ema = ((v - ema) * m) + ema;
+            list.Add(ema);
+        }
+        return list;
     }
 }

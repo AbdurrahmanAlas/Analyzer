@@ -32,8 +32,7 @@ public static class LiveDashboardMapper
 
         var top = filtered
             .Where(x => x.Recommendation is SignalRecommendation.StrongBuy
-                or SignalRecommendation.Buy
-                or SignalRecommendation.Hold)
+                or SignalRecommendation.Buy)
             .Take(10)
             .Select(MapRow)
             .ToList();
@@ -85,6 +84,18 @@ public static class LiveDashboardMapper
             })
             .ToList();
 
+        var sameDayBuys = dashboard.Results
+            .Where(x => x.ParticipationCompliance.IsCompliant &&
+                        x.SameDayRecommendation is SignalRecommendation.Buy
+                            or SignalRecommendation.StrongBuy)
+            .OrderBy(x => TechnicalScoreEngine.GetRecommendationSortRank(x.SameDayRecommendation))
+            .ThenByDescending(x => x.SessionDayChangePercent ?? -999m)
+            .Take(15)
+            .Select(MapRow)
+            .ToList();
+
+        var dailyPlan = DailyTradePlanBuilder.Build(dashboard.Results, isSessionOpen);
+
         return new LiveDashboardResponse
         {
             AnalyzedAt = dashboard.AnalyzedAt == default ? DateTime.Now : dashboard.AnalyzedAt,
@@ -100,9 +111,9 @@ public static class LiveDashboardMapper
             AverageScore = filtered.Count == 0 ? 0 : Math.Round(filtered.Average(x => (decimal)x.Score), 0),
             CompliantCount = filtered.Count(x => x.ParticipationCompliance.IsCompliant),
             SignalHorizonNote =
-                "Her yenilemede tahmin güncellenir. Sarı tarih = aynı gün (10→kapanış). 10g = ana plan. 2g = iki işlem günü.",
+                "GÜNLÜK KÂR (katılım): plan tablosu · hisse başına Al/Sat saati. 10g haftalık.",
             BacktestNote =
-                "Varsayılan: skor≥85, 10 işlem günü. 2g kısa motor ayrı. Rakamlar geçmiş ölçüm; garanti değil.",
+                "Varsayılan: skor≥85, 10 işlem günü. Günlük flip için katılım planına bak. Garanti değil.",
             SameDayColumnLabel = BistMarketHours.GetSessionDate().ToString("dd.MM"),
             ShortHorizonColumnLabel = "2g",
             Stocks = filtered.Select(MapRow).ToList(),
@@ -113,10 +124,16 @@ public static class LiveDashboardMapper
             NextDaySurgeCandidates = nextDaySurge,
             NextDaySurgeTargetDateText = nextDayTarget.ToString("dd.MM.yyyy"),
             NextDaySurgeNote =
-                "Sadece katılım uygun. Kapanış kurulumundan ertesi gün ≥+%5; geçmiş isabet ≥%70. Seyrek sinyal. Garanti değil.",
+                "Sadece katılım. Yarın ≥+%5; geçmiş isabet ≥%75 · RSI/MACD/EMA sıkı. Garanti değil.",
             NextDayPlus2Candidates = nextDayPlus2,
             NextDayPlus2Note =
-                "Sadece katılım uygun. Ertesi gün ≥+%1; geçmiş isabet ≥%70. Garanti değil."
+                "Sadece katılım. Yarın ≥+%1; geçmiş isabet ≥%80 · sıkı kurulum. Garanti değil.",
+            SameDayBuyCandidates = sameDayBuys,
+            SameDayBuyNote =
+                "Bugün kontrol → yarın Al. Geçmiş isabet ≥%75 (hedef ≥+%1). Garanti değil.",
+            DailyTradePlan = dailyPlan,
+            ParticipationBoard = DailyTradePlanBuilder.BuildParticipationBoard(dashboard.Results, dailyPlan),
+            MorningChecklist = DailyTradePlanBuilder.BuildMorningChecklist(dailyPlan)
         };
     }
 

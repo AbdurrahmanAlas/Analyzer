@@ -4,136 +4,289 @@ using Analyzer.Domain.Enums;
 namespace Analyzer.Application.Services;
 
 /// <summary>
-/// Aynı işlem günü tahmin motoru (10'da al → kapanışa / öğlene sat senaryosu).
-/// Her yenilemede güncel fiyat + göstergelerle kalan seansta yön tahmin eder:
-/// Al/Güçlü Al = gün içinde yükseliş beklenir; Sat/Güçlü Sat = zayıflama/çıkış;
-/// Tut = net yön yok.
+/// Günlük kâr motoru: sıkı Al kurulum + bu hissede geçmiş isabet ≥%75.
+/// Sabah Al → gün içinde / Sat saatinde çık.
 /// </summary>
 public static class SameDayExitAdvisor
 {
+    public const decimal MinHistoricalHitRatePercent = 75m;
+    public const int MinHistoricalSamples = 8;
+    public const int LookbackBars = 120;
+    /// <summary>Geçmiş “isabet”: ertesi gün kapanış ≥ +%1.0</summary>
+    public const decimal HitTargetPercent = 1.0m;
+
     public sealed record Advice(
         SignalRecommendation Recommendation,
         string Label,
         decimal UnrealizedPercent,
-        string Summary);
+        string Summary,
+        decimal HistoricalHitRatePercent = 0,
+        int HistoricalSampleCount = 0);
 
     public static Advice Evaluate(
         IReadOnlyList<StockPrice> prices,
         decimal previousClose,
         decimal? sessionDayChangePercent)
     {
-        if (prices.Count < 30 || previousClose <= 0)
+        if (prices.Count < 40 || previousClose <= 0)
         {
-            return new Advice(SignalRecommendation.Hold, "Tut", 0, "Aynı gün tahmin için yetersiz veri.");
+            return new Advice(SignalRecommendation.Hold, "Bekle", 0, "Günlük tahmin için yetersiz veri.");
         }
 
         var latest = prices[^1];
         if (latest.Close <= 0)
         {
-            return new Advice(SignalRecommendation.Hold, "Tut", 0, "Fiyat yok.");
+            return new Advice(SignalRecommendation.Hold, "Bekle", 0, "Fiyat yok.");
         }
 
-        var closes = prices.Select(x => x.Close).ToList();
         var pnl = sessionDayChangePercent ??
             Math.Round(((latest.Close - previousClose) / previousClose) * 100, 2);
 
+        // --- Zarar kes / çıkış ---
+        var exit = TryExitAdvice(prices, pnl);
+        if (exit is not null)
+        {
+            return exit;
+        }
+
+        var signalIndex = prices.Count - 1;
+        var strong = MatchesBuySetup(prices, signalIndex, requireStrong: true);
+        var buy = strong || MatchesBuySetup(prices, signalIndex, requireStrong: false);
+
+        if (!buy)
+        {
+            return Build(
+                SignalRecommendation.Hold,
+                pnl,
+                $"Günlük: net Al yok (%{pnl:N1}) → Bekle.",
+                0,
+                0);
+        }
+
+        // Güçlü kurulum zayıf örnekte Al’a düşmez — Bekle (kaliteyi düşürme)
+        var (hits, samples) = MeasureHitRate(prices, signalIndex, requireStrong: strong);
+        var hitRate = samples == 0 ? 0m : Math.Round(100m * hits / samples, 1);
+
+        if (samples < MinHistoricalSamples)
+        {
+            return Build(
+                SignalRecommendation.Hold,
+                pnl,
+                $"Kurulum var; geçmiş örnek az ({samples}/{MinHistoricalSamples}) → Bekle.",
+                hitRate,
+                samples);
+        }
+
+        if (hitRate < MinHistoricalHitRatePercent)
+        {
+            return Build(
+                SignalRecommendation.Hold,
+                pnl,
+                $"Kurulum var; geçmiş isabet %{hitRate:N0} < %{MinHistoricalHitRatePercent:N0} → Bekle.",
+                hitRate,
+                samples);
+        }
+
+        if (strong)
+        {
+            return Build(
+                SignalRecommendation.StrongBuy,
+                pnl,
+                $"Günlük Güçlü Al · isabet %{hitRate:N0} ({hits}/{samples}) · hedef ≥+%{HitTargetPercent:N1}.",
+                hitRate,
+                samples);
+        }
+
+        return Build(
+            SignalRecommendation.Buy,
+            pnl,
+            $"Günlük Al · isabet %{hitRate:N0} ({hits}/{samples}) · hedef ≥+%{HitTargetPercent:N1}.",
+            hitRate,
+            samples);
+    }
+
+    private static Advice? TryExitAdvice(IReadOnlyList<StockPrice> prices, decimal pnl)
+    {
+        var latest = prices[^1];
+        var range = latest.High - latest.Low;
+        var closeInRange = range > 0 ? (latest.Close - latest.Low) / range : 0.5m;
+        var fadeFromHigh = latest.High > 0
+            ? ((latest.High - latest.Close) / latest.High) * 100
+            : 0m;
+
+        var closes = prices.Select(x => x.Close).ToList();
+        var rsi = RsiWilder(closes, 14);
+        var ema20 = Ema(closes, 20);
+        var (macd, macdSignal) = Macd(closes);
+        var fiveDay = Performance(closes, 5);
+        var aboveEma20 = latest.Close > ema20;
+        var macdOk = macd > macdSignal;
+        var bearishPressure = closeInRange <= 0.40m || fadeFromHigh >= 3m;
+        var rsiOverbought = rsi > 70m;
+
+        if (pnl <= -2.5m)
+        {
+            return Build(SignalRecommendation.StrongSell, pnl,
+                $"Günlük: %{pnl:N1} zarar → Güçlü Sat.", 0, 0);
+        }
+
+        if (pnl <= -0.8m)
+        {
+            return Build(SignalRecommendation.Sell, pnl,
+                $"Günlük: %{pnl:N1} eksi → Sat.", 0, 0);
+        }
+
+        if (pnl >= 1.2m && fadeFromHigh >= 2.5m && closeInRange <= 0.40m)
+        {
+            return Build(SignalRecommendation.Sell, pnl,
+                $"Günlük: +%{pnl:N1} zirveden erime → Sat.", 0, 0);
+        }
+
+        if ((bearishPressure && !aboveEma20 && !macdOk) ||
+            (rsiOverbought && bearishPressure && fiveDay > 4m))
+        {
+            return Build(SignalRecommendation.Sell, pnl,
+                "Günlük: güç kaybı → Sat.", 0, 0);
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Sıkı Al kurulumu — az sinyal, yüksek isabet hedefi.
+    /// </summary>
+    public static bool MatchesBuySetup(
+        IReadOnlyList<StockPrice> prices,
+        int index,
+        bool requireStrong)
+    {
+        if (index < 30 || index >= prices.Count)
+        {
+            return false;
+        }
+
+        var closes = new List<decimal>(index + 1);
+        for (var i = 0; i <= index; i++)
+        {
+            closes.Add(prices[i].Close);
+        }
+
+        var bar = prices[index];
+        if (bar.Close <= 0 || bar.High <= bar.Low)
+        {
+            return false;
+        }
+
+        var prevClose = prices[index - 1].Close;
+        if (prevClose <= 0)
+        {
+            return false;
+        }
+
+        var pnl = ((bar.Close - prevClose) / prevClose) * 100m;
+        var rangePos = (bar.Close - bar.Low) / (bar.High - bar.Low);
+        var fadeFromHigh = ((bar.High - bar.Close) / bar.High) * 100m;
+        var volumeChange = VolumeChangeAt(prices, index, 10);
         var rsi = RsiWilder(closes, 14);
         var ema10 = Ema(closes, 10);
         var ema20 = Ema(closes, 20);
         var ema50 = Ema(closes, 50);
         var (macd, macdSignal) = Macd(closes);
         var fiveDay = Performance(closes, 5);
-        var volumeChange = VolumeChange(prices, 10);
 
-        var range = latest.High - latest.Low;
-        var closeInRange = range > 0
-            ? (latest.Close - latest.Low) / range
-            : 0.5m;
-        var fadeFromHigh = latest.High > 0
-            ? ((latest.High - latest.Close) / latest.High) * 100
-            : 0m;
-
-        var aboveEma20 = latest.Close > ema20;
-        var shortUptrend = ema10 >= ema20 && ema20 >= ema50 * 0.995m;
-        var macdOk = macd > macdSignal;
-        var rsiBuyBand = rsi >= 40m && rsi <= 62m;
-        var rsiOverbought = rsi > 70m;
-        var bullishPressure = closeInRange >= 0.55m && fadeFromHigh <= 2.5m;
-        var bearishPressure = closeInRange <= 0.35m || fadeFromHigh >= 3.5m;
-
-        // --- Güçlü Sat / Sat: kalan seansta zayıflama / zarar kes ---
-        if (pnl <= -3m || (pnl <= -1.5m && bearishPressure && !macdOk))
+        // Trend: EMA10 > EMA20 ≥ EMA50, kapanış EMA20 üstü
+        if (bar.Close <= ema20 || ema10 < ema20 || ema20 < ema50)
         {
-            return Build(
-                SignalRecommendation.StrongSell,
-                pnl,
-                $"Aynı gün tahmini: zayıf seans (%{pnl:N1}) → kapanışa Güçlü Sat.");
+            return false;
         }
 
-        if (pnl <= -1m ||
-            (bearishPressure && !aboveEma20 && !macdOk) ||
-            (pnl >= 2m && fadeFromHigh >= 4m && closeInRange <= 0.30m) ||
-            (rsiOverbought && bearishPressure && fiveDay > 4m))
+        // MACD histogram pozitif + sinyal üstü
+        if (macd <= macdSignal || macd <= 0m)
         {
-            return Build(
-                SignalRecommendation.Sell,
-                pnl,
-                pnl <= -1m
-                    ? $"Aynı gün tahmini: gün düşüşte (%{pnl:N1}) → Sat / zarar kes."
-                    : $"Aynı gün tahmini: güç kaybı (zirve erimesi/zayıf kapanış) → Sat.");
+            return false;
         }
 
-        // --- Al / Güçlü Al: kalan seansta yükseliş bekleniyor ---
-        var sameDayBuy =
-            aboveEma20 &&
-            shortUptrend &&
-            macdOk &&
-            rsiBuyBand &&
-            pnl >= -0.8m &&
-            pnl <= 4.5m &&
-            fiveDay > -2m &&
-            volumeChange > -25m &&
-            !bearishPressure;
-
-        var strongBuyExtra =
-            sameDayBuy &&
-            bullishPressure &&
-            pnl >= 0.2m &&
-            volumeChange >= 0m &&
-            rsi >= 45m && rsi <= 58m;
-
-        if (strongBuyExtra)
+        // RSI ideal giriş (aşırı alım yok)
+        if (rsi < 48m || rsi > 58m)
         {
-            return Build(
-                SignalRecommendation.StrongBuy,
-                pnl,
-                $"Aynı gün tahmini: güçlü alım baskısı → gün içi Güçlü Al (kapanışa yükseliş adayı).");
+            return false;
         }
 
-        if (sameDayBuy)
+        // Günlük hareket kontrollü
+        if (pnl < 0.05m || pnl > 2.5m)
         {
-            return Build(
-                SignalRecommendation.Buy,
-                pnl,
-                $"Aynı gün tahmini: kısa trend + MACD/RSI uygun → gün içi Al (öğlene/kapanışa kâr hedefi).");
+            return false;
         }
 
-        // Hafif eksi ama yapı bozulmamış → Tut (erken Sat yok)
-        if (pnl > -1m && pnl < 0m && aboveEma20 && macdOk)
+        if (fiveDay < 0.5m || fiveDay > 10m)
         {
-            return Build(
-                SignalRecommendation.Hold,
-                pnl,
-                $"Aynı gün tahmini: hafif eksi (%{pnl:N1}) ama yapı sağlam → Tut; netleşmesini bekle.");
+            return false;
         }
 
-        return Build(
-            SignalRecommendation.Hold,
-            pnl,
-            $"Aynı gün tahmini: net yön yok (%{pnl:N1}) → Tut.");
+        // Hacim teyidi
+        if (volumeChange < 10m)
+        {
+            return false;
+        }
+
+        // Kapanış gücü
+        if (rangePos < 0.58m || fadeFromHigh > 2.0m)
+        {
+            return false;
+        }
+
+        if (requireStrong)
+        {
+            if (volumeChange < 25m || pnl < 0.25m || rsi < 50m || rsi > 56m || rangePos < 0.65m)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
-    private static Advice Build(SignalRecommendation rec, decimal pnl, string summary)
+    public static (int Hits, int Samples) MeasureHitRate(
+        IReadOnlyList<StockPrice> prices,
+        int signalIndexExclusive,
+        bool requireStrong)
+    {
+        var hits = 0;
+        var samples = 0;
+        var start = Math.Max(40, signalIndexExclusive - LookbackBars);
+
+        for (var i = start; i < signalIndexExclusive; i++)
+        {
+            if (i + 1 >= prices.Count)
+            {
+                break;
+            }
+
+            if (!MatchesBuySetup(prices, i, requireStrong))
+            {
+                // Güçlü ölçümde: en azından normal Al kurulumu da örnek sayılabilir değil —
+                // sadece strong/buy ayrımı için requireStrong kullan.
+                continue;
+            }
+
+            samples++;
+            var entry = prices[i].Close;
+            var next = prices[i + 1].Close;
+            if (entry > 0 && ((next - entry) / entry) * 100m >= HitTargetPercent)
+            {
+                hits++;
+            }
+        }
+
+        return (hits, samples);
+    }
+
+    private static Advice Build(
+        SignalRecommendation rec,
+        decimal pnl,
+        string summary,
+        decimal hitRate,
+        int samples)
     {
         var label = rec switch
         {
@@ -141,9 +294,9 @@ public static class SameDayExitAdvisor
             SignalRecommendation.Buy => "Al",
             SignalRecommendation.StrongSell => "Güçlü Sat",
             SignalRecommendation.Sell => "Sat",
-            _ => "Tut"
+            _ => "Bekle"
         };
-        return new Advice(rec, label, pnl, summary);
+        return new Advice(rec, label, pnl, summary, hitRate, samples);
     }
 
     private static decimal Performance(IReadOnlyList<decimal> closes, int days)
@@ -154,12 +307,18 @@ public static class SameDayExitAdvisor
         return start == 0 ? 0 : ((end - start) / start) * 100;
     }
 
-    private static decimal VolumeChange(IReadOnlyList<StockPrice> prices, int period)
+    private static decimal VolumeChangeAt(IReadOnlyList<StockPrice> prices, int index, int period)
     {
-        if (prices.Count <= period) return 0;
-        var latest = prices[^1].Volume;
-        var avg = prices.Skip(prices.Count - period - 1).Take(period).Average(x => x.Volume);
-        return avg == 0 ? 0 : ((latest - (decimal)avg) / (decimal)avg) * 100;
+        if (index < period) return 0;
+        var latest = prices[index].Volume;
+        decimal sum = 0;
+        for (var i = index - period; i < index; i++)
+        {
+            sum += prices[i].Volume;
+        }
+
+        var avg = sum / period;
+        return avg == 0 ? 0 : ((latest - avg) / avg) * 100;
     }
 
     private static decimal RsiWilder(IReadOnlyList<decimal> closes, int period)

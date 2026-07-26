@@ -26,7 +26,7 @@ public class HistoryModel : PageModel
         {
             "StrongBuy" => "Güçlü Al",
             "Buy" => "Al",
-            "Hold" => "Tut",
+            "Hold" => "Bekle",
             "Sell" => "Sat",
             "StrongSell" => "Güçlü Sat",
             _ => signalType

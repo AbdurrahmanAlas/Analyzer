@@ -83,8 +83,7 @@ public sealed class StockAnalysisService : IStockAnalysisService
             AnalyzedAt = DateTime.Now,
             Results = results,
             TopOpportunities = results
-                .Where(x => x.Recommendation is SignalRecommendation.StrongBuy or SignalRecommendation.Buy
-                    or SignalRecommendation.Hold)
+                .Where(x => x.Recommendation is SignalRecommendation.StrongBuy or SignalRecommendation.Buy)
                 .Take(10)
                 .ToList(),
             SectorPerformance = sectorPerformance
@@ -192,6 +191,8 @@ public sealed class StockAnalysisService : IStockAnalysisService
             SameDayRecommendation = sameDay.Recommendation,
             SameDayLabel = sameDay.Label,
             SameDaySummary = sameDay.Summary,
+            SameDayHitRatePercent = sameDay.HistoricalHitRatePercent,
+            SameDayHitSampleCount = sameDay.HistoricalSampleCount,
             ParticipationCompliance = participationCompliance,
             Reasons = reasons.Take(6).ToList(),
             IsTodayBar = isTodayBar,

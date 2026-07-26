@@ -63,6 +63,22 @@ public sealed class LiveDashboardResponse
 
     public string NextDayPlus2Note { get; set; } =
         "Sadece katılım uygun. Ertesi gün ≥+%1; geçmiş isabet ≥%70. Garanti değildir.";
+
+    /// <summary>Bugün aynı gün Al / Güçlü Al (katılım uygun) — günlük kâr adayları.</summary>
+    public IReadOnlyList<LiveStockRow> SameDayBuyCandidates { get; set; } =
+        Array.Empty<LiveStockRow>();
+
+    public string SameDayBuyNote { get; set; } =
+        "Günlük kâr: sarı tarih = Al ise sabah al; gün içinde Sat gelince çık. 10g’ye bakma. Garanti yok.";
+
+    public DailyTradePlan DailyTradePlan { get; set; } = new();
+
+    /// <summary>Katılım uygun hisselerin ayrı canlı panosu.</summary>
+    public IReadOnlyList<ParticipationBoardRow> ParticipationBoard { get; set; } =
+        Array.Empty<ParticipationBoardRow>();
+
+    /// <summary>Gün başı tek sefer: Al listesi + Sat alarmları (alıp bekletme değil).</summary>
+    public MorningOneShotChecklist MorningChecklist { get; set; } = new();
 }
 
 public sealed class NextDaySurgeRow
@@ -144,7 +160,7 @@ public sealed class LiveStockRow
 
     public string SameDayRecommendation { get; set; } = string.Empty;
 
-    public string SameDayRecommendationText { get; set; } = "Tut";
+    public string SameDayRecommendationText { get; set; } = "Bekle";
 
     public string SameDayRecommendationBadge { get; set; } = "bg-secondary";
 

@@ -1,0 +1,143 @@
+namespace Analyzer.Application.Models;
+
+/// <summary>
+/// Günlük flip planı — sadece katılım uygun. Hisse başına değişken Al/Sat saati.
+/// </summary>
+public sealed class DailyTradePlan
+{
+    public string TradeDateText { get; set; } = string.Empty;
+
+    public string BuyTimeText { get; set; } = "10:15";
+
+    /// <summary>Listedeki satış saatleri aralığı özeti — örn. 13:00–15:30</summary>
+    public string SellTimeRangeText { get; set; } = string.Empty;
+
+    public string HardExitTimeText { get; set; } = "16:00";
+
+    public IReadOnlyList<string> CheckpointTimes { get; set; } =
+        Array.Empty<string>();
+
+    public string ModeLabel { get; set; } = string.Empty;
+
+    public string Summary { get; set; } = string.Empty;
+
+    public IReadOnlyList<string> Steps { get; set; } = Array.Empty<string>();
+
+    public IReadOnlyList<DailyTradePlanItem> Buys { get; set; } = Array.Empty<DailyTradePlanItem>();
+}
+
+public sealed class DailyTradePlanItem
+{
+    public string Symbol { get; set; } = string.Empty;
+
+    public string Name { get; set; } = string.Empty;
+
+    public string Sector { get; set; } = string.Empty;
+
+    public decimal Close { get; set; }
+
+    public string SignalText { get; set; } = "Al";
+
+    public string SignalBadge { get; set; } = "bg-success";
+
+    public string Source { get; set; } = string.Empty;
+
+    public string BuyAt { get; set; } = "10:15";
+
+    /// <summary>Bu hisse için net satış saati (değişken).</summary>
+    public string SellAt { get; set; } = "14:00";
+
+    public string AlarmText { get; set; } = string.Empty;
+
+    public string SellPlan { get; set; } = string.Empty;
+
+    public string Summary { get; set; } = string.Empty;
+
+    public decimal? HitRatePercent { get; set; }
+
+    /// <summary>Kısa metin — %72 veya ~%58</summary>
+    public string HitRateText { get; set; } = string.Empty;
+
+    public int? Confidence { get; set; }
+
+    /// <summary>Tahmini gün içi / hedef getiri (orta değer, %). Garanti değil.</summary>
+    public decimal ExpectedGainPercent { get; set; }
+
+    /// <summary>Görünen metin — örn. ≈ +%1.5</summary>
+    public string ExpectedGainText { get; set; } = string.Empty;
+
+    /// <summary>Aralık — örn. +%0.8 … +%2.0</summary>
+    public string ExpectedGainRangeText { get; set; } = string.Empty;
+
+    public string RowTone { get; set; } = "tone-al";
+}
+
+/// <summary>Katılım uygun hisselerin canlı panosu.</summary>
+public sealed class ParticipationBoardRow
+{
+    public string Symbol { get; set; } = string.Empty;
+
+    public string Name { get; set; } = string.Empty;
+
+    public string Sector { get; set; } = string.Empty;
+
+    public decimal Close { get; set; }
+
+    public decimal? SessionDayChangePercent { get; set; }
+
+    public string SameDayText { get; set; } = "Bekle";
+
+    public string SameDayBadge { get; set; } = "bg-secondary";
+
+    public string PlanBuyAt { get; set; } = string.Empty;
+
+    public string PlanSellAt { get; set; } = string.Empty;
+
+    public string ExpectedGainText { get; set; } = string.Empty;
+
+    public string HitRateText { get; set; } = string.Empty;
+
+    public bool InDailyPlan { get; set; }
+
+    public string ToneClass { get; set; } = "tone-neutral";
+}
+
+/// <summary>
+/// Sabah bir kez bak: alarm kur, paneli kapat. Alıp bekletmek değil — aynı gün sat.
+/// </summary>
+public sealed class MorningOneShotChecklist
+{
+    public string TradeDateText { get; set; } = string.Empty;
+
+    public string Headline { get; set; } =
+        "Sabah bir kez bak → alarm kur → paneli kapat. Alıp bekletme; satış saatinde çık.";
+
+    public string BuyTimeText { get; set; } = "10:15";
+
+    public string BuySummary { get; set; } = string.Empty;
+
+    public string HardExitTimeText { get; set; } = "16:00";
+
+    public string CopyText { get; set; } = string.Empty;
+
+    public IReadOnlyList<MorningAlarmItem> Items { get; set; } = Array.Empty<MorningAlarmItem>();
+}
+
+public sealed class MorningAlarmItem
+{
+    public string Symbol { get; set; } = string.Empty;
+
+    public string Name { get; set; } = string.Empty;
+
+    public string SignalText { get; set; } = "Al";
+
+    public string BuyAt { get; set; } = "10:15";
+
+    public string SellAt { get; set; } = string.Empty;
+
+    public string ExpectedGainText { get; set; } = string.Empty;
+
+    public string HitRateText { get; set; } = string.Empty;
+
+    public string Line { get; set; } = string.Empty;
+}

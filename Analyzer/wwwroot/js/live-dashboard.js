@@ -234,9 +234,12 @@
         };
 
         const ordered = [...stocks].sort((a, b) => {
-            const ra = rank[a.recommendation] ?? 2;
-            const rb = rank[b.recommendation] ?? 2;
+            const ra = rank[a.sameDayRecommendation] ?? 2;
+            const rb = rank[b.sameDayRecommendation] ?? 2;
             if (ra !== rb) return ra - rb;
+            const r10a = rank[a.recommendation] ?? 2;
+            const r10b = rank[b.recommendation] ?? 2;
+            if (r10a !== r10b) return r10a - r10b;
             return (b.score ?? 0) - (a.score ?? 0);
         });
 
@@ -283,11 +286,11 @@
                 </td>
                 <td class="text-end fw-bold">${stock.score}</td>
                 <td class="text-center signal-col col-bugun" title="${stock.sameDaySummary || ''}">
-                    <span class="badge signal-badge ${stock.sameDayRecommendationBadge || 'bg-secondary'}">${stock.sameDayRecommendationText || 'Tut'}</span>
-                    <div class="text-muted small">aynı gün</div>
+                    <span class="badge signal-badge ${stock.sameDayRecommendationBadge || 'bg-secondary'}">${stock.sameDayRecommendationText || 'Bekle'}</span>
+                    <div class="text-muted small">günlük</div>
                 </td>
                 <td class="text-center signal-col">
-                    <span class="badge signal-badge ${stock.shortHorizonRecommendationBadge || 'bg-secondary'}">${stock.shortHorizonRecommendationText || 'Tut'}</span>
+                    <span class="badge signal-badge ${stock.shortHorizonRecommendationBadge || 'bg-secondary'}">${stock.shortHorizonRecommendationText || 'Bekle'}</span>
                     <div class="text-muted small">2g · ${stock.shortHorizonScore ?? '-'}</div>
                 </td>
                 <td class="text-center signal-col">
@@ -467,6 +470,355 @@
         });
     }
 
+    function renderSameDayBuys(data) {
+        const container = document.getElementById('sameDayBuyTable');
+        if (!container) {
+            return;
+        }
+
+        const badge = document.getElementById('sameDayBuyDateBadge');
+        if (badge && data.sameDayColumnLabel) {
+            const year = new Date(data.marketDataDate || Date.now()).getFullYear();
+            const label = data.sameDayColumnLabel.includes('.')
+                ? `${data.sameDayColumnLabel}.${year}`
+                : data.sameDayColumnLabel;
+            badge.textContent = label;
+        }
+
+        const note = document.getElementById('sameDayBuyNote');
+        if (note && data.sameDayBuyNote) {
+            note.textContent = data.sameDayBuyNote;
+        }
+
+        const rows = Array.isArray(data.sameDayBuyCandidates) ? data.sameDayBuyCandidates : [];
+        if (rows.length === 0) {
+            container.innerHTML = `
+                <div class="alert alert-light mb-0">
+                    Şu an katılım uygun günlük Al adayı yok. Sarı sütunda Al çıkınca burada görünür.
+                </div>`;
+            return;
+        }
+
+        container.innerHTML = `
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Hisse</th>
+                            <th>Sektör</th>
+                            <th class="text-end">Anlık</th>
+                            <th class="text-end">Gün %</th>
+                            <th class="text-center">Bugün</th>
+                            <th>Özet</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${rows.map((row) => {
+                            const dayPct = row.sessionDayChangePercent;
+                            const dayClass = dayPct == null ? 'text-muted'
+                                : dayPct > 0 ? 'text-success'
+                                : dayPct < 0 ? 'text-danger' : 'text-muted';
+                            return `
+                            <tr>
+                                <td>
+                                    <a class="fw-semibold text-decoration-none" href="/Stocks/Details/${row.symbol}">${row.symbol}</a>
+                                    <div class="text-muted small">${row.name || ''}</div>
+                                </td>
+                                <td>${row.sector || ''}</td>
+                                <td class="text-end fw-semibold">${formatNumber(row.close, 2)}</td>
+                                <td class="text-end ${dayClass}">${dayPct == null ? '—' : ((dayPct > 0 ? '+' : '') + formatNumber(dayPct, 2) + '%')}</td>
+                                <td class="text-center">
+                                    <span class="badge signal-badge ${row.sameDayRecommendationBadge || 'bg-success'}">${row.sameDayRecommendationText || 'Al'}</span>
+                                </td>
+                                <td class="small text-muted">${row.sameDaySummary || ''}</td>
+                            </tr>`;
+                        }).join('')}
+                    </tbody>
+                </table>
+            </div>`;
+    }
+
+    function morningStorageKey(tradeDate) {
+        return 'morning-oneshot:' + (tradeDate || 'unknown');
+    }
+
+    function loadMorningChecks(tradeDate) {
+        try {
+            const raw = localStorage.getItem(morningStorageKey(tradeDate));
+            return raw ? JSON.parse(raw) : {};
+        } catch {
+            return {};
+        }
+    }
+
+    function saveMorningChecks(tradeDate, map) {
+        try {
+            localStorage.setItem(morningStorageKey(tradeDate), JSON.stringify(map));
+        } catch {
+            /* ignore */
+        }
+    }
+
+    function renderMorningChecklist(data) {
+        const checklist = data.morningChecklist;
+        const section = document.getElementById('morningChecklistSection');
+        if (!checklist || !section) {
+            return;
+        }
+
+        const headline = document.getElementById('morningChecklistHeadline');
+        if (headline) {
+            headline.textContent = checklist.headline || '';
+        }
+
+        const dateBadge = document.getElementById('morningTradeDateBadge');
+        if (dateBadge) {
+            dateBadge.textContent = checklist.tradeDateText || '—';
+        }
+
+        const buySummary = document.getElementById('morningBuySummary');
+        if (buySummary) {
+            buySummary.textContent = checklist.buySummary || (checklist.buyTimeText || '10:15');
+        }
+
+        const ruleNote = document.getElementById('morningRuleNote');
+        if (ruleNote) {
+            ruleNote.textContent =
+                'Kutuları işaretle (bu cihazda saklanır). Satış saati = sat; geceye taşıma yok. En geç ' +
+                (checklist.hardExitTimeText || '16:00') + '.';
+        }
+
+        const copyBtn = document.getElementById('morningCopyBtn');
+        if (copyBtn) {
+            copyBtn.onclick = async () => {
+                const text = checklist.copyText || '';
+                try {
+                    await navigator.clipboard.writeText(text);
+                    copyBtn.textContent = 'Kopyalandı';
+                    copyBtn.classList.add('morning-copy-ok');
+                    setTimeout(() => {
+                        copyBtn.textContent = 'Alarm listesini kopyala';
+                        copyBtn.classList.remove('morning-copy-ok');
+                    }, 1600);
+                } catch {
+                    window.prompt('Kopyala:', text);
+                }
+            };
+        }
+
+        const container = document.getElementById('morningChecklistItems');
+        if (!container) {
+            return;
+        }
+
+        const items = Array.isArray(checklist.items) ? checklist.items : [];
+        if (items.length === 0) {
+            container.innerHTML = `
+                <div class="alert alert-warning mb-0">
+                    Bugün alınacak katılım hissesi yok. Zorla alma; paneli kapatabilirsin.
+                </div>`;
+            return;
+        }
+
+        const checks = loadMorningChecks(checklist.tradeDateText);
+        container.innerHTML = `
+            <ul class="morning-alarm-list">
+                ${items.map((item) => {
+                    const id = `mchk-${item.symbol}`;
+                    const done = !!checks[item.symbol];
+                    const gain = item.expectedGainText || '';
+                    const hit = item.hitRateText || '';
+                    return `
+                    <li class="morning-alarm-item${done ? ' done' : ''}" data-symbol="${item.symbol}">
+                        <input type="checkbox" id="${id}" ${done ? 'checked' : ''} aria-label="${item.symbol}">
+                        <label for="${id}" class="morning-alarm-symbol mb-0">${item.symbol}</label>
+                        <span class="badge ${item.signalText === 'Güçlü Al' ? 'bg-success' : 'bg-primary'}">${item.signalText || 'Al'}</span>
+                        <span class="morning-alarm-times">
+                            <span class="buy">${item.buyAt || '10:15'} Al</span>
+                            →
+                            <span class="sell">${item.sellAt || '—'} Sat</span>
+                        </span>
+                        <span class="katilim-metrics">
+                            ${gain ? `<span class="katilim-gain">${gain}</span>` : ''}
+                            ${hit ? `<span class="katilim-hit">isabet ${hit}</span>` : ''}
+                        </span>
+                    </li>`;
+                }).join('')}
+            </ul>`;
+
+        container.querySelectorAll('input[type="checkbox"]').forEach((box) => {
+            box.addEventListener('change', () => {
+                const li = box.closest('.morning-alarm-item');
+                const symbol = li && li.getAttribute('data-symbol');
+                if (!symbol) return;
+                const map = loadMorningChecks(checklist.tradeDateText);
+                map[symbol] = box.checked;
+                saveMorningChecks(checklist.tradeDateText, map);
+                li.classList.toggle('done', box.checked);
+            });
+        });
+    }
+
+    function renderDailyTradePlan(data) {
+        const plan = data.dailyTradePlan;
+        if (!plan) {
+            return;
+        }
+
+        const modeBadge = document.getElementById('dailyPlanModeBadge');
+        if (modeBadge) {
+            modeBadge.textContent = plan.modeLabel || 'Plan';
+        }
+
+        const summary = document.getElementById('dailyPlanSummary');
+        if (summary) {
+            summary.textContent = plan.summary || '';
+        }
+
+        const stepsEl = document.getElementById('dailyPlanSteps');
+        if (stepsEl && Array.isArray(plan.steps)) {
+            stepsEl.innerHTML = plan.steps.map((s) => `<li>${s}</li>`).join('');
+        }
+
+        const buyTime = document.getElementById('dailyPlanBuyTime');
+        if (buyTime) buyTime.textContent = plan.buyTimeText || '10:15';
+
+        const hardExit = document.getElementById('dailyPlanHardExit');
+        if (hardExit) {
+            hardExit.textContent = plan.sellTimeRangeText || '—';
+        }
+
+        const tradeDate = document.getElementById('dailyPlanTradeDate');
+        if (tradeDate) tradeDate.textContent = plan.tradeDateText || '—';
+
+        const container = document.getElementById('dailyPlanBuysTable');
+        if (!container) {
+            return;
+        }
+
+        const rows = Array.isArray(plan.buys) ? plan.buys : [];
+        if (rows.length === 0) {
+            container.innerHTML = `
+                <div class="alert alert-warning mb-0 border-0">
+                    Bu hedef gün için katılım uygun Al adayı yok. Zorla alma.
+                </div>`;
+            return;
+        }
+
+        container.innerHTML = `
+            <div class="table-responsive katilim-plan-table-wrap">
+                <table class="table table-sm align-middle mb-0 katilim-plan-table">
+                    <thead>
+                        <tr>
+                            <th>Hisse</th>
+                            <th>Kaynak</th>
+                            <th class="text-end">Fiyat</th>
+                            <th class="text-center">Sinyal</th>
+                            <th class="text-center">Tahmini / isabet</th>
+                            <th class="text-center">Alış</th>
+                            <th class="text-center">Satış</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${rows.map((row) => `
+                            <tr class="${row.rowTone || 'tone-al'}" title="${(row.summary || '').replace(/"/g, '&quot;')} · ${(row.expectedGainRangeText || '').replace(/"/g, '&quot;')}">
+                                <td>
+                                    <a class="text-decoration-none" href="/Stocks/Details/${row.symbol}">${row.symbol}</a>
+                                    <div class="small text-muted">${row.name || ''}</div>
+                                </td>
+                                <td class="small text-secondary">${row.source || ''}</td>
+                                <td class="text-end fw-bold">${formatNumber(row.close, 2)}</td>
+                                <td class="text-center">
+                                    <span class="badge ${row.signalBadge || 'bg-success'}">${row.signalText || 'Al'}</span>
+                                </td>
+                                <td class="text-center">
+                                    <span class="katilim-metrics">
+                                        <span class="katilim-gain" title="${row.expectedGainRangeText || ''}">${row.expectedGainText || '—'}</span>
+                                        <span class="katilim-hit">isabet ${row.hitRateText || '—'}</span>
+                                    </span>
+                                </td>
+                                <td class="text-center">
+                                    <span class="katilim-time buy">${row.buyAt || '10:15'}</span>
+                                </td>
+                                <td class="text-center">
+                                    <span class="katilim-time sell">${row.sellAt || '—'}</span>
+                                </td>
+                            </tr>`).join('')}
+                    </tbody>
+                </table>
+            </div>
+            <p class="small mt-2 mb-0 katilim-plan-foot">
+                Tahmini % model öngörüsüdür — <strong class="sell-em">garanti değil</strong>. Satış saatinde çık.
+            </p>`;
+    }
+
+    function renderParticipationBoard(data) {
+        const container = document.getElementById('participationBoardTable');
+        if (!container) {
+            return;
+        }
+
+        const rows = Array.isArray(data.participationBoard) ? data.participationBoard : [];
+        if (rows.length === 0) {
+            container.innerHTML = `
+                <div class="alert alert-light mb-0">Katılım uygun hisse bulunamadı.</div>`;
+            return;
+        }
+
+        container.innerHTML = `
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0 katilim-board-table">
+                    <thead>
+                        <tr>
+                            <th>Hisse</th>
+                            <th>Sektör</th>
+                            <th class="text-end">Anlık</th>
+                            <th class="text-end">Gün %</th>
+                            <th class="text-center">Sinyal</th>
+                            <th class="text-center">Tahmini / isabet</th>
+                            <th class="text-center">Alış</th>
+                            <th class="text-center">Satış</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${rows.map((row) => {
+                            const ch = row.sessionDayChangePercent;
+                            const chText = ch == null ? '—' : ((ch > 0 ? '+' : '') + formatNumber(ch, 2) + '%');
+                            const chClass = ch == null ? '' : (ch > 0 ? 'text-success' : ch < 0 ? 'text-danger' : '');
+                            const buyAt = row.inDailyPlan ? (row.planBuyAt || '10:15') : '—';
+                            const sellAt = row.inDailyPlan ? (row.planSellAt || '—') : '—';
+                            const metrics = (row.expectedGainText || row.hitRateText)
+                                ? `<span class="katilim-metrics">
+                                       <span class="katilim-gain">${row.expectedGainText || '—'}</span>
+                                       <span class="katilim-hit">isabet ${row.hitRateText || '—'}</span>
+                                   </span>`
+                                : '<span class="text-muted">—</span>';
+                            return `
+                            <tr class="${row.toneClass || 'tone-neutral'}">
+                                <td>
+                                    <a class="fw-bold text-decoration-none text-reset" href="/Stocks/Details/${row.symbol}">${row.symbol}</a>
+                                    <div class="small opacity-75">${row.name || ''}</div>
+                                </td>
+                                <td class="small">${row.sector || ''}</td>
+                                <td class="text-end fw-semibold">${formatNumber(row.close, 2)}</td>
+                                <td class="text-end fw-semibold ${chClass}">${chText}</td>
+                                <td class="text-center">
+                                    <span class="badge ${row.sameDayBadge || 'bg-secondary'}">${row.sameDayText || 'Bekle'}</span>
+                                </td>
+                                <td class="text-center">${metrics}</td>
+                                <td class="text-center">${row.inDailyPlan
+                                    ? `<span class="katilim-time buy">${buyAt}</span>`
+                                    : '<span class="text-muted">—</span>'}</td>
+                                <td class="text-center">${row.inDailyPlan
+                                    ? `<span class="katilim-time sell">${sellAt}</span>`
+                                    : '<span class="text-muted">—</span>'}</td>
+                            </tr>`;
+                        }).join('')}
+                    </tbody>
+                </table>
+            </div>`;
+    }
+
     function applyDashboardData(data) {
         if (analyzedAtEl) {
             analyzedAtEl.textContent = formatDateTime(data.analyzedAt);
@@ -498,7 +850,11 @@
 
         updateStats(data);
         updateCharts(data);
+        renderMorningChecklist(data);
+        renderDailyTradePlan(data);
+        renderParticipationBoard(data);
         renderTable(data.stocks);
+        renderSameDayBuys(data);
         renderNextDaySurge(data);
         renderTopOpportunities(data.topOpportunities && data.topOpportunities.length
             ? data.topOpportunities

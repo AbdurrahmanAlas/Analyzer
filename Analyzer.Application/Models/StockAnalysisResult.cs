@@ -67,9 +67,14 @@ public sealed class StockAnalysisResult
     /// <summary>Aynı gün kapanış önerisi (sabah al → gün sonu).</summary>
     public SignalRecommendation SameDayRecommendation { get; set; }
 
-    public string SameDayLabel { get; set; } = "Tut";
+    public string SameDayLabel { get; set; } = "Bekle";
 
     public string SameDaySummary { get; set; } = string.Empty;
+
+    /// <summary>Aynı gün Al kurulumu geçmiş isabet % (hedef ≥+0.8).</summary>
+    public decimal SameDayHitRatePercent { get; set; }
+
+    public int SameDayHitSampleCount { get; set; }
 
     public ParticipationComplianceProfile ParticipationCompliance { get; set; } = new();
 

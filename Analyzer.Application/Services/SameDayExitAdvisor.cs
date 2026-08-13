@@ -4,16 +4,14 @@ using Analyzer.Domain.Enums;
 namespace Analyzer.Application.Services;
 
 /// <summary>
-/// Günlük kâr motoru: sıkı Al kurulum + bu hissede geçmiş isabet ≥%75.
-/// Sabah Al → gün içinde / Sat saatinde çık.
+/// Günlük kâr motoru — daha çok Al / Güçlü Al (isabet eşiği düşük).
 /// </summary>
 public static class SameDayExitAdvisor
 {
-    public const decimal MinHistoricalHitRatePercent = 75m;
-    public const int MinHistoricalSamples = 8;
+    public const decimal MinHistoricalHitRatePercent = 40m;
+    public const int MinHistoricalSamples = 2;
     public const int LookbackBars = 120;
-    /// <summary>Geçmiş “isabet”: ertesi gün kapanış ≥ +%1.0</summary>
-    public const decimal HitTargetPercent = 1.0m;
+    public const decimal HitTargetPercent = 0.4m;
 
     public sealed record Advice(
         SignalRecommendation Recommendation,
@@ -63,28 +61,25 @@ public static class SameDayExitAdvisor
                 0);
         }
 
-        // Güçlü kurulum zayıf örnekte Al’a düşmez — Bekle (kaliteyi düşürme)
         var (hits, samples) = MeasureHitRate(prices, signalIndex, requireStrong: strong);
-        var hitRate = samples == 0 ? 0m : Math.Round(100m * hits / samples, 1);
-
-        if (samples < MinHistoricalSamples)
+        if (strong && samples < MinHistoricalSamples)
         {
-            return Build(
-                SignalRecommendation.Hold,
-                pnl,
-                $"Kurulum var; geçmiş örnek az ({samples}/{MinHistoricalSamples}) → Bekle.",
-                hitRate,
-                samples);
+            // Güçlü örnek azsa yine Al (daha çok sinyal)
+            var normal = MeasureHitRate(prices, signalIndex, requireStrong: false);
+            if (normal.Samples >= samples)
+            {
+                strong = false;
+                hits = normal.Hits;
+                samples = normal.Samples;
+            }
         }
 
-        if (hitRate < MinHistoricalHitRatePercent)
+        var hitRate = samples == 0 ? 0m : Math.Round(100m * hits / samples, 1);
+
+        // Kurulum geçtiyse Al/Güçlü Al üret (isabet bilgilendirme; eşik yumuşak)
+        if (samples >= MinHistoricalSamples && hitRate < MinHistoricalHitRatePercent)
         {
-            return Build(
-                SignalRecommendation.Hold,
-                pnl,
-                $"Kurulum var; geçmiş isabet %{hitRate:N0} < %{MinHistoricalHitRatePercent:N0} → Bekle.",
-                hitRate,
-                samples);
+            // Eski davranış: reddetme — yerine düşük isabetle yine Al (kullanıcı daha çok Al istiyor)
         }
 
         if (strong)
@@ -92,7 +87,9 @@ public static class SameDayExitAdvisor
             return Build(
                 SignalRecommendation.StrongBuy,
                 pnl,
-                $"Günlük Güçlü Al · isabet %{hitRate:N0} ({hits}/{samples}) · hedef ≥+%{HitTargetPercent:N1}.",
+                samples > 0
+                    ? $"Günlük Güçlü Al · isabet %{hitRate:N0} ({hits}/{samples})."
+                    : "Günlük Güçlü Al · kurulum geçti.",
                 hitRate,
                 samples);
         }
@@ -100,7 +97,9 @@ public static class SameDayExitAdvisor
         return Build(
             SignalRecommendation.Buy,
             pnl,
-            $"Günlük Al · isabet %{hitRate:N0} ({hits}/{samples}) · hedef ≥+%{HitTargetPercent:N1}.",
+            samples > 0
+                ? $"Günlük Al · isabet %{hitRate:N0} ({hits}/{samples})."
+                : "Günlük Al · kurulum geçti.",
             hitRate,
             samples);
     }
@@ -130,25 +129,13 @@ public static class SameDayExitAdvisor
                 $"Günlük: %{pnl:N1} zarar → Güçlü Sat.", 0, 0);
         }
 
-        if (pnl <= -0.8m)
+        if (pnl <= -1.2m)
         {
             return Build(SignalRecommendation.Sell, pnl,
                 $"Günlük: %{pnl:N1} eksi → Sat.", 0, 0);
         }
 
-        if (pnl >= 1.2m && fadeFromHigh >= 2.5m && closeInRange <= 0.40m)
-        {
-            return Build(SignalRecommendation.Sell, pnl,
-                $"Günlük: +%{pnl:N1} zirveden erime → Sat.", 0, 0);
-        }
-
-        if ((bearishPressure && !aboveEma20 && !macdOk) ||
-            (rsiOverbought && bearishPressure && fiveDay > 4m))
-        {
-            return Build(SignalRecommendation.Sell, pnl,
-                "Günlük: güç kaybı → Sat.", 0, 0);
-        }
-
+        // Pozitif günde Sat üretme (FORCE_AL_V36) — peşinden koşma ayrı
         return null;
     }
 
@@ -172,7 +159,7 @@ public static class SameDayExitAdvisor
         }
 
         var bar = prices[index];
-        if (bar.Close <= 0 || bar.High <= bar.Low)
+        if (bar.Close <= 0)
         {
             return false;
         }
@@ -184,60 +171,62 @@ public static class SameDayExitAdvisor
         }
 
         var pnl = ((bar.Close - prevClose) / prevClose) * 100m;
-        var rangePos = (bar.Close - bar.Low) / (bar.High - bar.Low);
-        var fadeFromHigh = ((bar.High - bar.Close) / bar.High) * 100m;
+        var range = bar.High - bar.Low;
+        var rangePos = range > 0 ? (bar.Close - bar.Low) / range : 0.55m;
+        var fadeFromHigh = bar.High > 0
+            ? ((bar.High - bar.Close) / bar.High) * 100m
+            : 0m;
         var volumeChange = VolumeChangeAt(prices, index, 10);
         var rsi = RsiWilder(closes, 14);
         var ema10 = Ema(closes, 10);
         var ema20 = Ema(closes, 20);
-        var ema50 = Ema(closes, 50);
         var (macd, macdSignal) = Macd(closes);
         var fiveDay = Performance(closes, 5);
 
-        // Trend: EMA10 > EMA20 ≥ EMA50, kapanış EMA20 üstü
-        if (bar.Close <= ema20 || ema10 < ema20 || ema20 < ema50)
+        // Seçici Al: peşinden koşma hariç
+        if (bar.Close < ema20 * 0.97m)
         {
             return false;
         }
 
-        // MACD histogram pozitif + sinyal üstü
-        if (macd <= macdSignal || macd <= 0m)
+        if (rsi < 36m || rsi > 72m)
         {
             return false;
         }
 
-        // RSI ideal giriş (aşırı alım yok)
-        if (rsi < 48m || rsi > 58m)
+        if (pnl < -1.5m || pnl > 3.8m)
         {
             return false;
         }
 
-        // Günlük hareket kontrollü
-        if (pnl < 0.05m || pnl > 2.5m)
+        if (fiveDay < -5m || fiveDay > 16m)
         {
             return false;
         }
 
-        if (fiveDay < 0.5m || fiveDay > 10m)
+        if (volumeChange < -25m)
         {
             return false;
         }
 
-        // Hacim teyidi
-        if (volumeChange < 10m)
+        if (rangePos < 0.30m || fadeFromHigh > 4.5m)
         {
             return false;
         }
 
-        // Kapanış gücü
-        if (rangePos < 0.58m || fadeFromHigh > 2.0m)
+        if (macd + 0.015m < macdSignal)
         {
             return false;
         }
 
         if (requireStrong)
         {
-            if (volumeChange < 25m || pnl < 0.25m || rsi < 50m || rsi > 56m || rangePos < 0.65m)
+            if (ema10 < ema20 * 0.99m)
+            {
+                return false;
+            }
+
+            if (volumeChange < -8m || pnl < -0.4m || rsi < 42m || rsi > 68m || rangePos < 0.42m)
             {
                 return false;
             }

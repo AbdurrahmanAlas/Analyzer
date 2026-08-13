@@ -12,4 +12,7 @@ public sealed class StockAnalysisDashboard
 
     public IReadOnlyDictionary<string, decimal> SectorPerformance { get; set; } =
         new Dictionary<string, decimal>();
+
+    /// <summary>Fed / TCMB / enflasyon haber etkisi (oran bias).</summary>
+    public MacroNewsImpact MacroNews { get; set; } = new();
 }

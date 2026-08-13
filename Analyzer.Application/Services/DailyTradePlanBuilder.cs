@@ -62,43 +62,87 @@ public static class DailyTradePlanBuilder
                 sellAt, "tone-al", tier: 1, strong: false));
         }
 
-        // Seans açıkken “aynı gün” sinyalini yarına yazma — sadece akşam / hafta sonu hazırlık
-        if (!isSessionOpen)
+        // Seans açıkken de Al adaylarını yarına yaz (daha çok Al)
+        foreach (var x in compliant
+            .Where(r => r.SameDayRecommendation is SignalRecommendation.Buy
+                or SignalRecommendation.StrongBuy)
+            .OrderByDescending(r => r.SameDayHitRatePercent)
+            .ThenBy(r => TechnicalScoreEngine.GetRecommendationSortRank(r.SameDayRecommendation)))
         {
-            foreach (var x in compliant
-                .Where(r => r.SameDayRecommendation is SignalRecommendation.Buy
-                    or SignalRecommendation.StrongBuy)
-                .Where(r => r.SameDayHitRatePercent >= SameDayExitAdvisor.MinHistoricalHitRatePercent)
-                .OrderByDescending(r => r.SameDayHitRatePercent)
-                .ThenBy(r => TechnicalScoreEngine.GetRecommendationSortRank(r.SameDayRecommendation)))
+            if (buys.Any(b => b.Symbol == x.Symbol))
             {
-                if (buys.Any(b => b.Symbol == x.Symbol))
-                {
-                    continue;
-                }
-
-                var strong = x.SameDayRecommendation == SignalRecommendation.StrongBuy;
-                var sellAt = ResolveSellTime(
-                    tier: 0,
-                    confidence: strong ? 88 : 75,
-                    hitRate: x.SameDayHitRatePercent,
-                    strong: strong);
-                buys.Add(ToItem(
-                    x,
-                    strong ? "Güçlü Al" : "Al",
-                    strong ? "bg-success" : "bg-primary",
-                    "Yarın",
-                    x.SameDaySummary,
-                    x.SameDayHitRatePercent > 0 ? x.SameDayHitRatePercent : null,
-                    null,
-                    sellAt,
-                    strong ? "tone-strong" : "tone-al",
-                    tier: 0,
-                    strong: strong));
+                continue;
             }
+
+            var strong = x.SameDayRecommendation == SignalRecommendation.StrongBuy;
+            var sellAt = ResolveSellTime(
+                tier: 0,
+                confidence: strong ? 88 : 75,
+                hitRate: x.SameDayHitRatePercent > 0 ? x.SameDayHitRatePercent : null,
+                strong: strong);
+            buys.Add(ToItem(
+                x,
+                strong ? "Güçlü Al" : "Al",
+                strong ? "bg-success" : "bg-primary",
+                "Yarın",
+                x.SameDaySummary,
+                x.SameDayHitRatePercent > 0 ? x.SameDayHitRatePercent : null,
+                null,
+                sellAt,
+                strong ? "tone-strong" : "tone-al",
+                tier: 0,
+                strong: strong));
         }
 
-        var planBuys = buys.Take(8).ToList();
+        var planBuys = buys.Take(15).ToList();
+        var strictSymbols = new HashSet<string>(planBuys.Select(b => b.Symbol), StringComparer.OrdinalIgnoreCase);
+
+        var opportunityBuys = compliant
+            .Where(r => r.OpportunityCandidate)
+            .Where(r => !strictSymbols.Contains(r.Symbol))
+            .OrderByDescending(r => r.OpportunityStrong)
+            .ThenByDescending(r => r.OpportunityHitRatePercent)
+            .ThenByDescending(r => r.OpportunityConfidence)
+            .Take(25)
+            .Select(x =>
+            {
+                var sellAt = ResolveSellTime(
+                    tier: 0,
+                    confidence: x.OpportunityConfidence,
+                    hitRate: x.OpportunityHitRatePercent > 0 ? x.OpportunityHitRatePercent : null,
+                    strong: x.OpportunityStrong);
+                var item = ToItem(
+                    x,
+                    x.OpportunityStrong ? "Güçlü Al" : "Al",
+                    x.OpportunityStrong ? "bg-success" : "bg-primary",
+                    "Fırsat",
+                    x.OpportunitySummary,
+                    x.OpportunityHitRatePercent > 0 ? x.OpportunityHitRatePercent : null,
+                    x.OpportunityConfidence,
+                    sellAt,
+                    x.OpportunityStrong ? "tone-strong" : "tone-al",
+                    tier: 0,
+                    strong: x.OpportunityStrong);
+                item.IsOpportunity = true;
+                return item;
+            })
+            .ToList();
+
+        // FORCE_AL_V37: kalite odaklı minimum plan (daha yüksek isabet)
+        EnsureMinimumBuyPlan(compliant, planBuys, minPlan: 6);
+        EnsureMinimumBuyPlan(compliant, opportunityBuys, minPlan: 10, opportunity: true);
+
+        planBuys = planBuys
+            .OrderBy(b => GetSignalTextSortRank(b.SignalText))
+            .ThenByDescending(b => b.HitRatePercent ?? 0m)
+            .ThenBy(b => b.Symbol)
+            .ToList();
+        opportunityBuys = opportunityBuys
+            .OrderBy(b => GetSignalTextSortRank(b.SignalText))
+            .ThenByDescending(b => b.HitRatePercent ?? 0m)
+            .ThenBy(b => b.Symbol)
+            .ToList();
+
         var sellTimes = planBuys.Select(b => b.SellAt).Distinct().OrderBy(t => t).ToList();
         var rangeText = sellTimes.Count == 0
             ? "—"
@@ -115,10 +159,15 @@ public static class DailyTradePlanBuilder
             CheckpointTimes = Array.Empty<string>(),
             ModeLabel = mode,
             Summary = planBuys.Count == 0
-                ? $"Bugün kontrol · yarın ({tradeDate:dd.MM.yyyy}) Al adayı yok"
-                : $"Bugün kontrol · yarın {tradeDate:dd.MM.yyyy} · {planBuys.Count} aday · {BuyTime} Al · Sat: {rangeText}",
+                ? $"Bugün kontrol · yarın ({tradeDate:dd.MM.yyyy}) sıkı Al adayı yok"
+                  + (opportunityBuys.Count > 0 ? $" · fırsat: {opportunityBuys.Count}" : "")
+                : $"Bugün kontrol · yarın {tradeDate:dd.MM.yyyy} · {planBuys.Count} sıkı aday · {BuyTime} Al · Sat: {rangeText}",
             Steps = Array.Empty<string>(),
-            Buys = planBuys
+            Buys = planBuys,
+            OpportunityBuys = opportunityBuys,
+            OpportunitySummary = opportunityBuys.Count == 0
+                ? "Fırsat modunda da aday yok."
+                : $"Fırsat: {opportunityBuys.Count} Al/Güçlü Al · gevşek kurulum · yanlış Al riski yüksek."
         };
     }
 
@@ -143,15 +192,36 @@ public static class DailyTradePlanBuilder
             Line = $"{b.Symbol}: {b.BuyAt} Al → {b.SellAt} Sat · {b.ExpectedGainText} · isabet {b.HitRateText}"
         }).ToList();
 
+        foreach (var b in plan.OpportunityBuys)
+        {
+            if (items.Any(i => string.Equals(i.Symbol, b.Symbol, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            items.Add(new MorningAlarmItem
+            {
+                Symbol = b.Symbol,
+                Name = b.Name,
+                SignalText = b.SignalText,
+                BuyAt = b.BuyAt,
+                SellAt = b.SellAt,
+                ExpectedGainText = b.ExpectedGainText,
+                HitRateText = b.HitRateText,
+                Line = $"[Fırsat] {b.Symbol}: {b.BuyAt} Al → {b.SellAt} Sat · {b.ExpectedGainText} · isabet {b.HitRateText}"
+            });
+        }
+
         var symbols = items.Select(i => i.Symbol).ToList();
         var buySummary = items.Count == 0
-            ? $"Yarın {plan.BuyTimeText}: alınacak hisse yok"
-            : $"Yarın {plan.BuyTimeText} Al → {string.Join(", ", symbols)}";
+            ? $"Yarın {plan.BuyTimeText}: alınacak hisse yok (sıkı + fırsat)"
+            : $"Yarın {plan.BuyTimeText} · {items.Count} aday → {string.Join(", ", symbols)}";
 
         var copyLines = new List<string>
         {
             $"Katılım plan · {plan.TradeDateText}",
             buySummary,
+            "Sıkı Al + Fırsat Al/Güçlü Al (fırsat = daha riskli)",
             "—"
         };
         copyLines.AddRange(items.Select(i => i.Line));
@@ -160,7 +230,7 @@ public static class DailyTradePlanBuilder
         return new MorningOneShotChecklist
         {
             TradeDateText = plan.TradeDateText,
-            Headline = "Bugün kontrol · yarın Al → Sat saatinde çık.",
+            Headline = "Bugün kontrol · yarın Al. Yeşil + Bekle = peşinden koşma (Al değil).",
             BuyTimeText = plan.BuyTimeText,
             BuySummary = buySummary,
             HardExitTimeText = plan.HardExitTimeText,
@@ -174,24 +244,85 @@ public static class DailyTradePlanBuilder
         DailyTradePlan plan)
     {
         var planMap = plan.Buys.ToDictionary(b => b.Symbol, StringComparer.OrdinalIgnoreCase);
+        var oppMap = plan.OpportunityBuys.ToDictionary(b => b.Symbol, StringComparer.OrdinalIgnoreCase);
 
         return results
             .Where(r => r.ParticipationCompliance.IsCompliant)
-            .OrderByDescending(r => planMap.ContainsKey(r.Symbol))
-            .ThenBy(r => TechnicalScoreEngine.GetRecommendationSortRank(r.SameDayRecommendation))
-            .ThenByDescending(r => r.SessionDayChangePercent ?? -999m)
-            .ThenBy(r => r.Symbol)
             .Select(r =>
             {
                 planMap.TryGetValue(r.Symbol, out var planItem);
+                oppMap.TryGetValue(r.Symbol, out var oppItem);
+                var active = planItem ?? oppItem;
                 var day = r.SessionDayChangePercent ?? 0m;
-                var tone = planItem is not null
-                    ? planItem.RowTone
-                    : day >= 1m ? "tone-up"
-                    : day <= -1m ? "tone-down"
-                    : "tone-neutral";
 
-                var (gainText, hitText) = ResolveBoardMetrics(r, planItem, day);
+                var (gainText, hitText) = ResolveBoardMetrics(r, active, day);
+
+                // Canlı aynı gün sinyali (Bugün kontrol)
+                var liveText = r.SameDayLabel;
+                var liveBadge = IndexBadge(r.SameDayRecommendation);
+
+                // Yarın planı sinyali (Yarın kontrol)
+                string planText;
+                string planBadge;
+                if (planItem is not null)
+                {
+                    planText = planItem.SignalText;
+                    planBadge = planItem.SignalBadge;
+                }
+                else if (oppItem is not null)
+                {
+                    planText = oppItem.SignalText;
+                    planBadge = oppItem.SignalBadge;
+                }
+                else if (day >= 3m && r.SameDayRecommendation is SignalRecommendation.Hold
+                         or SignalRecommendation.Sell or SignalRecommendation.StrongSell)
+                {
+                    planText = "İzle · Al değil";
+                    planBadge = "bg-secondary";
+                }
+                else if (day >= 1m && r.SameDayRecommendation == SignalRecommendation.Hold)
+                {
+                    planText = "İzle";
+                    planBadge = "bg-secondary";
+                }
+                else
+                {
+                    planText = liveText;
+                    planBadge = liveBadge;
+                }
+
+                // Satır rengi: Güçlü Al her zaman yeşil ton
+                string tone;
+                if (r.SameDayRecommendation == SignalRecommendation.StrongBuy ||
+                    (planItem?.SignalText.Contains("Güçlü Al", StringComparison.Ordinal) ?? false) ||
+                    (oppItem?.SignalText.Contains("Güçlü Al", StringComparison.Ordinal) ?? false))
+                {
+                    tone = "tone-strong";
+                }
+                else if (planItem is not null)
+                {
+                    tone = planItem.RowTone;
+                }
+                else if (oppItem is not null)
+                {
+                    tone = "tone-opportunity";
+                }
+                else if (r.SameDayRecommendation == SignalRecommendation.Buy)
+                {
+                    tone = "tone-al";
+                }
+                else if (day >= 1m)
+                {
+                    tone = "tone-up";
+                }
+                else if (day <= -1m)
+                {
+                    tone = "tone-down";
+                }
+                else
+                {
+                    tone = "tone-neutral";
+                }
 
                 return new ParticipationBoardRow
                 {
@@ -200,17 +331,61 @@ public static class DailyTradePlanBuilder
                     Sector = r.Sector,
                     Close = r.Close,
                     SessionDayChangePercent = r.SessionDayChangePercent,
-                    SameDayText = r.SameDayLabel,
-                    SameDayBadge = IndexBadge(r.SameDayRecommendation),
-                    PlanBuyAt = planItem?.BuyAt ?? string.Empty,
-                    PlanSellAt = planItem?.SellAt ?? string.Empty,
+                    SameDayText = liveText,
+                    SameDayBadge = liveBadge,
+                    PlanSignalText = planText,
+                    PlanSignalBadge = planBadge,
+                    PlanBuyAt = active?.BuyAt ?? string.Empty,
+                    PlanSellAt = active?.SellAt ?? string.Empty,
                     ExpectedGainText = gainText,
                     HitRateText = hitText,
                     InDailyPlan = planItem is not null,
+                    InOpportunityPlan = oppItem is not null && planItem is null,
                     ToneClass = tone
                 };
             })
+            // Güçlü Al → Al → Sat → Bekle/İzle → Güçlü Sat
+            .OrderBy(r => GetSignalTextSortRank(
+                string.IsNullOrWhiteSpace(r.PlanSignalText) ? r.SameDayText : r.PlanSignalText))
+            .ThenByDescending(r => r.InDailyPlan)
+            .ThenByDescending(r => r.InOpportunityPlan)
+            .ThenByDescending(r => r.SessionDayChangePercent ?? -999m)
+            .ThenBy(r => r.Symbol)
             .ToList();
+    }
+
+    /// <summary>Güçlü Al → Al → Sat → Bekle → Güçlü Sat</summary>
+    private static int GetSignalTextSortRank(string signalText)
+    {
+        if (string.IsNullOrWhiteSpace(signalText))
+        {
+            return 3;
+        }
+
+        if (signalText.Contains("Güçlü Al", StringComparison.OrdinalIgnoreCase)
+            || signalText.Contains("Guclu Al", StringComparison.OrdinalIgnoreCase))
+        {
+            return 0;
+        }
+
+        if (signalText.Contains("Güçlü Sat", StringComparison.OrdinalIgnoreCase)
+            || signalText.Contains("Guclu Sat", StringComparison.OrdinalIgnoreCase))
+        {
+            return 4;
+        }
+
+        if (signalText.Contains("Al", StringComparison.OrdinalIgnoreCase)
+            && !signalText.Contains("Al değil", StringComparison.OrdinalIgnoreCase))
+        {
+            return 1;
+        }
+
+        if (signalText.Contains("Sat", StringComparison.OrdinalIgnoreCase))
+        {
+            return 2;
+        }
+
+        return 3; // Bekle / İzle
     }
 
     /// <summary>
@@ -243,6 +418,12 @@ public static class DailyTradePlanBuilder
             var strong = r.SameDayRecommendation == SignalRecommendation.StrongBuy;
             var g = EstimateExpectedGain(0, strong, r.SameDayHitRatePercent, null);
             return (g.Text, $"%{r.SameDayHitRatePercent:N0}");
+        }
+
+        if (r.OpportunityCandidate && r.OpportunityHitRatePercent > 0)
+        {
+            var g = EstimateExpectedGain(0, r.OpportunityStrong, r.OpportunityHitRatePercent, r.OpportunityConfidence);
+            return (g.Text, $"%{r.OpportunityHitRatePercent:N0}");
         }
 
         // Yeşil satırlar: Al değil ama gün yükselişte — izleme tahmini (Alış/Satış yok)
@@ -340,6 +521,140 @@ public static class DailyTradePlanBuilder
         return (mid, low, high, $"≈ +%{mid:N1}", $"+%{low:N1} … +%{high:N1}");
     }
 
+    /// <summary>
+    /// FORCE_AL_V37 — boş plan kalmasın; skor + trend ile daha seçici doldur.
+    /// </summary>
+    private static void EnsureMinimumBuyPlan(
+        List<StockAnalysisResult> compliant,
+        List<DailyTradePlanItem> target,
+        int minPlan,
+        bool opportunity = false)
+    {
+        if (target.Count >= minPlan || compliant.Count == 0)
+        {
+            return;
+        }
+
+        var used = new HashSet<string>(target.Select(b => b.Symbol), StringComparer.OrdinalIgnoreCase);
+        var need = minPlan - target.Count;
+
+        var picks = compliant
+            .Where(r => !used.Contains(r.Symbol))
+            .Where(r =>
+            {
+                var day = r.SessionDayChangePercent ?? 0m;
+                if (day >= 4.0m) return false; // peşinden koşma
+                if (day <= -2.0m) return false;
+                if (r.Recommendation == SignalRecommendation.StrongSell) return false;
+                if (r.SameDayRecommendation is SignalRecommendation.Sell
+                    or SignalRecommendation.StrongSell)
+                {
+                    return false;
+                }
+
+                if (r.Score < 52) return false;
+                if (r.Rsi is > 0m and (< 38m or > 72m)) return false;
+                if (r.Close > 0 && r.Ema50 > 0 && r.Close < r.Ema50 * 0.97m) return false;
+                if (r.Macd < r.MacdSignal - 0.05m) return false;
+                return true;
+            })
+            .OrderByDescending(r => r.SameDayHitRatePercent)
+            .ThenByDescending(r => r.OpportunityHitRatePercent)
+            .ThenByDescending(r => r.Score)
+            .ThenByDescending(r => r.ShortHorizonScore)
+            .ThenBy(r => r.Symbol)
+            .Take(need)
+            .ToList();
+
+        foreach (var x in picks)
+        {
+            var day = x.SessionDayChangePercent ?? 0m;
+            var measuredHit = x.SameDayHitRatePercent > 0 ? x.SameDayHitRatePercent
+                : x.OpportunityHitRatePercent > 0 ? x.OpportunityHitRatePercent
+                : x.NextDayPlus2HitRatePercent;
+
+            var strong = (x.Score >= 68 || x.NextDaySurgeCandidate || x.OpportunityStrong
+                    || x.SameDayRecommendation == SignalRecommendation.StrongBuy
+                    || x.Recommendation == SignalRecommendation.StrongBuy)
+                && day < 3.5m
+                && (measuredHit <= 0 || measuredHit >= 58m);
+
+            decimal? hit = measuredHit > 0 ? measuredHit : 62m;
+            var conf = strong ? 74 : 60;
+            var sellAt = ResolveSellTime(0, conf, hit, strong);
+            var item = ToItem(
+                x,
+                strong ? "Güçlü Al" : "Al",
+                strong ? "bg-success" : "bg-primary",
+                opportunity ? "Fırsat" : "FORCE_AL_V37",
+                strong
+                    ? "Güçlü Al · FORCE_AL_V37 (seçici)."
+                    : "Al · FORCE_AL_V37 (seçici).",
+                hit,
+                conf,
+                sellAt,
+                strong ? "tone-strong" : "tone-al",
+                tier: 0,
+                strong: strong);
+            if (opportunity)
+            {
+                item.IsOpportunity = true;
+            }
+
+            target.Add(item);
+            used.Add(x.Symbol);
+        }
+    }
+
+    /// <summary>
+    /// Kurulum üretmezse skor sıralı Al doldur — panoda/yarın planında boş kalmasın.
+    /// Peşinden koşma (≥+%4.8) ve Sat sinyalleri hariç.
+    /// </summary>
+    private static void FillAggressiveBuys(
+        List<StockAnalysisResult> compliant,
+        List<DailyTradePlanItem> planBuys,
+        List<DailyTradePlanItem> opportunityBuys,
+        bool intoPlan,
+        int take)
+    {
+        var target = intoPlan ? planBuys : opportunityBuys;
+        EnsureMinimumBuyPlan(compliant, target, take, opportunity: !intoPlan);
+    }
+
+    private static bool IsAggressiveEligible(StockAnalysisResult r)
+    {
+        var day = r.SessionDayChangePercent ?? 0m;
+        if (day >= 5.5m || day <= -3.5m)
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool AggressiveIsStrong(StockAnalysisResult r) =>
+        r.Score >= 60
+        || r.SameDayRecommendation == SignalRecommendation.StrongBuy
+        || r.OpportunityStrong
+        || r.NextDaySurgeCandidate
+        || r.Recommendation == SignalRecommendation.StrongBuy
+        || r.ShortHorizonRecommendation == SignalRecommendation.StrongBuy;
+
+    private static decimal AggressiveRank(StockAnalysisResult r)
+    {
+        var day = r.SessionDayChangePercent ?? 0m;
+        var dayBoost = day is >= -0.3m and <= 2.5m ? 8m
+            : day is > 2.5m and < 4.8m ? 3m
+            : 0m;
+
+        return r.Score
+            + r.ShortHorizonScore * 0.35m
+            + (r.SameDayHitRatePercent > 0 ? r.SameDayHitRatePercent * 0.2m : 0m)
+            + (r.OpportunityHitRatePercent > 0 ? r.OpportunityHitRatePercent * 0.15m : 0m)
+            + dayBoost
+            + (r.Macd >= r.MacdSignal ? 4m : 0m);
+    }
+
     private static string IndexBadge(SignalRecommendation rec) => rec switch
     {
         SignalRecommendation.StrongBuy => "bg-success",
@@ -394,7 +709,8 @@ public static class DailyTradePlanBuilder
             ExpectedGainPercent = gain.Mid,
             ExpectedGainText = gain.Text,
             ExpectedGainRangeText = gain.RangeText,
-            RowTone = tone
+            RowTone = tone,
+            IsOpportunity = false
         };
     }
 

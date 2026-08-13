@@ -13,8 +13,8 @@ namespace Analyzer.Application.Services;
 public static class TechnicalScoreEngine
 {
     public const int SignalHorizonTradingDays = 10;
-    public const int BuyMinimumScore = 88;
-    public const int StrongBuyMinimumScore = 94;
+    public const int BuyMinimumScore = 78;
+    public const int StrongBuyMinimumScore = 86;
 
     public sealed record ScoreResult(
         int Score,
@@ -69,59 +69,69 @@ public static class TechnicalScoreEngine
         var weekNotDown = weeklyPerformance >= 0m;
         var mediumTrendBroken = !aboveEma200 && monthlyPerformance < -8m;
 
-        // Sıkı Al filtresi — az sinyal, yüksek isabet
-        var rsiOk = rsi >= 48m && rsi <= 56m;
-        var notExtended = latest.Close <= bollingerUpper * 0.988m;
-        var healthyWeekly = weeklyPerformance >= 0.6m && weeklyPerformance <= 4.5m;
-        var healthyMonthly = monthlyPerformance >= 1m && monthlyPerformance <= 12m;
-        var volumeOk = volumeChange >= 10m;
-        var controlledDay = dayPerformance >= 0m && dayPerformance <= 4.5m;
+        // Al filtresi — FORCE_AL_V37: bol ama biraz daha seçici
+        var rsiOk = rsi >= 38m && rsi <= 70m;
+        var notExtended = latest.Close <= bollingerUpper * 1.02m;
+        var healthyWeekly = weeklyPerformance >= -2.5m && weeklyPerformance <= 12m;
+        var healthyMonthly = monthlyPerformance >= -5m && monthlyPerformance <= 28m;
+        var volumeOk = volumeChange >= -20m;
+        var controlledDay = dayPerformance >= -1.8m && dayPerformance <= 5.5m;
 
         var qualityPass =
-            aboveEma50 &&
-            aboveEma200 &&
-            goldenCross &&
-            macdBullish &&
-            shortTrendAligned &&
+            (aboveEma50 || shortTrendAligned) &&
+            (macdBullish || macd >= macdSignal) &&
             rsiOk &&
             notExtended &&
             healthyWeekly &&
             healthyMonthly &&
             volumeOk &&
-            controlledDay;
+            controlledDay &&
+            dayPerformance < 4.5m;
 
-        if (qualityPass)
+        // Soft pass: daha sıkı (isabet)
+        var softPass =
+            !qualityPass &&
+            aboveEma50 &&
+            dayPerformance >= -1.0m &&
+            dayPerformance <= 3.5m &&
+            rsi >= 40m && rsi <= 68m &&
+            latest.Close >= ema50 * 0.98m &&
+            weeklyPerformance >= -1.5m &&
+            macd + 0.02m >= macdSignal;
+
+        if (qualityPass || softPass)
         {
-            var score = BuyMinimumScore;
-            reasons.Add($"Kalite filtresi geçildi (hedef vade: {SignalHorizonTradingDays} işlem günü).");
-            reasons.Add("EMA trend + MACD>0 + RSI(48–56) + hacim ≥%10.");
+            var score = softPass && !qualityPass ? BuyMinimumScore : BuyMinimumScore;
+            reasons.Add(qualityPass
+                ? $"Kalite filtresi geçildi (hedef vade: {SignalHorizonTradingDays} işlem günü)."
+                : "FORCE_AL_V37 soft Al — seçici skor.");
+            reasons.Add("EMA/RSI bandı (seçici Al).");
 
-            if (rsi >= 50m && rsi <= 54m)
+            if (qualityPass && rsi >= 50m && rsi <= 54m)
             {
                 score += 3;
                 reasons.Add("RSI ideal giriş bandında.");
             }
 
-            if (volumeChange >= 20m)
+            if (volumeChange >= 10m)
             {
                 score += 4;
                 reasons.Add("Hacim güçlü.");
             }
 
-            if (weeklyPerformance >= 1m && weeklyPerformance <= 3.0m)
+            if (weeklyPerformance >= 0.5m && weeklyPerformance <= 5.0m)
             {
                 score += 2;
-                reasons.Add("Kısa vade kontrollü yükseliş.");
             }
 
-            if (sectorPerformancePercent is >= 2m && volumeChange >= 15m)
+            if (sectorPerformancePercent is >= 1m)
             {
-                score += 3;
-                reasons.Add("Sektör + hacim teyidi.");
+                score += 2;
             }
-            else if (sectorPerformancePercent is < -2m)
+
+            if (qualityPass && shortTrendAligned && macdBullish)
             {
-                score -= 2;
+                score += 6;
             }
 
             score = Math.Clamp(score, BuyMinimumScore, 100);
@@ -309,14 +319,15 @@ public static class TechnicalScoreEngine
 
     public static int GetRecommendationSortRank(SignalRecommendation recommendation)
     {
+        // Güçlü Al → Al → Sat → Bekle → Güçlü Sat
         return recommendation switch
         {
             SignalRecommendation.StrongBuy => 0,
             SignalRecommendation.Buy => 1,
-            SignalRecommendation.Hold => 2,
-            SignalRecommendation.Sell => 3,
+            SignalRecommendation.Sell => 2,
+            SignalRecommendation.Hold => 3,
             SignalRecommendation.StrongSell => 4,
-            _ => 2
+            _ => 3
         };
     }
 

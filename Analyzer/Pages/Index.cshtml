@@ -2,12 +2,13 @@
 @model IndexModel
 @{
     ViewData["Title"] = "BIST Analiz Paneli";
+    var sessionOpen = Model.IsSessionOpen;
 }
 
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4 panel-hero">
     <div>
         <h1 class="h3 mb-1">Analyzer</h1>
-        <p class="text-muted mb-0 small">Bugün kontrol · yarın Al / Sat · tahmini % · isabet</p>
+        <p class="text-muted mb-0 small" id="panelHeroSub">Katılım · Al / Sat · tahmini % · isabet</p>
     </div>
     <div class="text-end">
         <div class="text-muted small">Son analiz</div>
@@ -29,6 +30,32 @@
 
 <div class="alert alert-danger d-none" role="alert" id="errorBanner"></div>
 
+<section class="mb-3" id="macroNewsSection">
+    <div class="card macro-news-card shadow-sm border-0">
+        <div class="card-body py-3">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+                <h2 class="h6 mb-0">Makro haber</h2>
+                <span class="badge bg-secondary" id="macroNewsStanceBadge">—</span>
+            </div>
+            <div id="macroNewsLazyGate" class="macro-news-lazy-gate">
+                <p class="small text-muted mb-2 mb-md-3">
+                    İlk açılışta haber çekilmez (yavaşlatmasın). Fed / TCMB / enflasyon için:
+                </p>
+                <button type="button" class="btn btn-sm btn-outline-primary" id="loadMacroNewsBtn">
+                    Haberleri yükle
+                </button>
+                <span class="small text-muted ms-2 d-none" id="loadMacroNewsStatus"></span>
+            </div>
+            <div id="macroNewsContent" class="d-none">
+                <p class="small text-muted mb-1" id="macroNewsSummary"></p>
+                <p class="small mb-1 d-none" id="macroNewsUpcoming"></p>
+                <div class="small text-muted mb-2" id="macroNewsBias"></div>
+                <ul class="macro-news-list mb-0" id="macroNewsHeadlines"></ul>
+            </div>
+        </div>
+    </div>
+</section>
+
 <div class="alert alert-warning" role="alert" id="loadingBanner">
     <div class="d-flex align-items-center gap-2">
         <div class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></div>
@@ -36,12 +63,24 @@
     </div>
 </div>
 
-<form method="get" class="card shadow-sm mb-4 border-0 filter-bar">
+<form method="get" class="card shadow-sm mb-4 border-0 filter-bar" id="mainFilterForm">
     <div class="card-body py-3">
         <div class="row g-3 align-items-end">
             <div class="col-md-4">
+                <label class="form-label small text-muted mb-1" for="horizonModeSelect">Kontrol</label>
+                <select class="form-select form-select-sm" id="horizonModeSelect" name="horizonMode">
+                    <option value="tomorrow">Yarın için kontrol</option>
+                    <option value="today">Bugün için kontrol</option>
+                </select>
+                <div class="form-text" id="horizonModeHint">
+                    @(sessionOpen
+                        ? "Seans açık · bugün veya yarın seç."
+                        : "Seans kapalı · yine de bugün/yarın görünümünü seçebilirsin.")
+                </div>
+            </div>
+            <div class="col-md-3">
                 <label class="form-label small text-muted mb-1" asp-for="RecommendationFilter">Sinyal</label>
-                <select class="form-select form-select-sm" asp-for="RecommendationFilter">
+                <select class="form-select form-select-sm" asp-for="RecommendationFilter" id="recommendationFilterSelect">
                     <option value="">Tümü</option>
                     <option value="StrongBuy">Güçlü Al</option>
                     <option value="Buy">Al</option>
@@ -50,13 +89,13 @@
                     <option value="StrongSell">Güçlü Sat</option>
                 </select>
             </div>
-            <div class="col-md-4">
+            <div class="col-md-3">
                 <div class="form-check mt-3">
-                    <input class="form-check-input" asp-for="OnlyParticipationCompliant" />
+                    <input class="form-check-input" asp-for="OnlyParticipationCompliant" id="onlyParticipationCheck" />
                     <label class="form-check-label" asp-for="OnlyParticipationCompliant">Sadece katılım</label>
                 </div>
             </div>
-            <div class="col-md-4 d-flex gap-2">
+            <div class="col-md-2 d-flex gap-2">
                 <button type="submit" class="btn btn-sm btn-primary">Filtrele</button>
                 <a class="btn btn-sm btn-outline-secondary" asp-page="/Index">Temizle</a>
             </div>
@@ -64,60 +103,58 @@
     </div>
 </form>
 
-<section class="mb-4" id="morningChecklistSection">
-    <div class="card morning-oneshot-card shadow-sm border-0">
+@* Bugün modu *@
+<section class="mb-4 mode-today d-none" id="todayPlanSection">
+    <div class="card katilim-plan-card shadow-sm border-0">
         <div class="card-body">
-            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-                <h2 class="h5 mb-0">Yarın için kontrol</h2>
-                <div class="d-flex flex-wrap gap-2 align-items-center">
-                    <button type="button" class="btn btn-sm btn-dark" id="morningCopyBtn">Kopyala</button>
-                    <span class="badge bg-secondary" id="morningTradeDateBadge">—</span>
-                </div>
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                <h2 class="h5 mb-0">Bugün katılım tablosu</h2>
+                <span class="badge bg-success" id="todayPlanBadge">Bugün Al / Sat</span>
             </div>
-            <div class="morning-buy-banner mb-3" id="morningBuyBanner">
-                <span class="morning-buy-label">Alış</span>
-                <span class="morning-buy-text" id="morningBuySummary">10:15</span>
-            </div>
-            <p class="d-none" id="morningChecklistHeadline"></p>
-            <div id="morningChecklistItems">
+            <p class="small text-muted mb-3" id="todayPlanNote">
+                Bugün alayım mı, satayım mı? Aynı gün işlem; geceye taşıma. Garanti değil.
+            </p>
+            <div id="todayPlanTable">
                 <div class="alert alert-light mb-0">Yükleniyor…</div>
             </div>
-            <p class="small text-muted mt-2 mb-0" id="morningRuleNote">Satış saatinde çık · tahmin garanti değil</p>
         </div>
     </div>
 </section>
 
-<section class="mb-4" id="dailyTradePlanSection">
+@* Yarın modu *@
+<section class="mb-4 mode-tomorrow" id="dailyTradePlanSection">
     <div class="card katilim-plan-card shadow-sm border-0">
         <div class="card-body">
-            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-                <h2 class="h5 mb-0 katilim-plan-title">Yarın planı</h2>
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                <h2 class="h5 mb-0">Katılım planı (yarın)</h2>
                 <span class="badge katilim-mode-badge" id="dailyPlanModeBadge">—</span>
             </div>
             <p class="katilim-plan-summary mb-3" id="dailyPlanSummary"></p>
-            <ol class="d-none" id="dailyPlanSteps"></ol>
-            <div class="row g-2 mb-3" id="dailyPlanClockRow">
-                <div class="col-md-4">
-                    <div class="katilim-clock-box">
-                        <div class="katilim-clock-label">Alış</div>
-                        <div class="katilim-clock-value buy" id="dailyPlanBuyTime">10:15</div>
-                    </div>
-                </div>
-                <div class="col-md-4">
-                    <div class="katilim-clock-box katilim-clock-sell">
-                        <div class="katilim-clock-label">Satış</div>
-                        <div class="katilim-clock-value sell" id="dailyPlanHardExit">—</div>
-                    </div>
-                </div>
-                <div class="col-md-4">
-                    <div class="katilim-clock-box">
-                        <div class="katilim-clock-label">Yarın (işlem günü)</div>
-                        <div class="katilim-clock-value date" id="dailyPlanTradeDate">—</div>
-                    </div>
-                </div>
+            <div class="row g-2 mb-3 small text-muted" id="dailyPlanClockRow">
+                <div class="col-auto">Alış <strong class="text-dark" id="dailyPlanBuyTime">10:15</strong></div>
+                <div class="col-auto">Satış <strong class="text-dark" id="dailyPlanHardExit">—</strong></div>
+                <div class="col-auto">İşlem günü <strong class="text-dark" id="dailyPlanTradeDate">—</strong></div>
             </div>
+            <ol class="d-none" id="dailyPlanSteps"></ol>
             <div class="d-none" id="dailyPlanChecks"></div>
             <div id="dailyPlanBuysTable">
+                <div class="alert alert-light mb-0">Yükleniyor…</div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section class="mb-4 mode-tomorrow" id="opportunityPlanSection">
+    <div class="card opportunity-plan-card shadow-sm border-0">
+        <div class="card-body">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                <h2 class="h5 mb-0">Fırsat katılım tablosu</h2>
+                <span class="badge bg-warning text-dark">gevşek · riskli</span>
+            </div>
+            <p class="small text-muted mb-3" id="opportunityPlanSummary">
+                Sıkı planda yoksa. Daha çok aday, daha yüksek hata riski.
+            </p>
+            <div id="opportunityPlanTable">
                 <div class="alert alert-light mb-0">Yükleniyor…</div>
             </div>
         </div>
@@ -127,10 +164,13 @@
 <section class="mb-4" id="participationBoardSection">
     <div class="card katilim-board-card shadow-sm border-0">
         <div class="card-body">
-            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-                <h2 class="h5 mb-0">Katılım panosu</h2>
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                <h2 class="h5 mb-0" id="participationBoardTitle">Katılım panosu</h2>
                 <span class="badge katilim-pill">XKTUM</span>
             </div>
+            <p class="small text-muted mb-3" id="participationBoardNote">
+                Tek katılım özeti. Alış/Satış saati yoksa alma.
+            </p>
             <div id="participationBoardTable">
                 <div class="alert alert-light mb-0">Yükleniyor…</div>
             </div>
@@ -138,160 +178,95 @@
     </div>
 </section>
 
-<section class="mb-4">
+<section class="mb-4 d-none mode-today" id="signalChangesSection">
     <div class="card shadow-sm border-0">
         <div class="card-body">
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                 <h2 class="h5 mb-0">Sinyal değişimleri</h2>
-                @if (Model.IsSessionOpen)
-                {
-                    <span class="badge bg-success">Seans açık</span>
-                }
-                else
-                {
-                    <span class="badge bg-secondary">Seans dışı</span>
-                }
+                <span class="badge @(sessionOpen ? "bg-success" : "bg-secondary")" id="sessionOpenBadge">
+                    @(sessionOpen ? "Seans açık" : "Seans dışı")
+                </span>
             </div>
             <div id="todaySignalChanges">
-                @if (Model.TodaySignalChanges.Count == 0)
-                {
-                    <div class="alert alert-light mb-0" id="noSignalChangesAlert">Bugün henüz değişim yok.</div>
-                }
-                else
-                {
-                    <div class="table-responsive">
-                        <table class="table table-sm align-middle mb-0">
-                            <thead>
-                                <tr>
-                                    <th>Saat</th>
-                                    <th>Hisse</th>
-                                    <th>Önceki</th>
-                                    <th>Yeni</th>
-                                    <th class="text-end">Fiyat</th>
-                                </tr>
-                            </thead>
-                            <tbody id="todaySignalChangesBody">
-                                @foreach (var change in Model.TodaySignalChanges)
-                                {
-                                    <tr>
-                                        <td>@change.ChangedAt.ToString("HH:mm:ss")</td>
-                                        <td>
-                                            <span class="fw-semibold">@change.Symbol</span>
-                                            <div class="text-muted small">@change.Name</div>
-                                        </td>
-                                        <td><span class="badge bg-secondary">@change.PreviousRecommendationText</span></td>
-                                        <td><span class="badge bg-primary">@change.NewRecommendationText</span></td>
-                                        <td class="text-end">@change.ClosePrice.ToString("N2")</td>
-                                    </tr>
-                                }
-                            </tbody>
-                        </table>
-                    </div>
-                }
+                <div class="alert alert-light mb-0">Bugün henüz değişim yok.</div>
             </div>
         </div>
     </div>
 </section>
 
-@* Gizli kaplar — JS uyumluluğu (eski listeler plan/pano içinde) *@
-<div class="d-none" id="nextDaySurgeSection"><div id="nextDaySurgeNote"></div><div id="nextDaySurgeTable"></div><span id="nextDaySurgeTargetBadge"></span></div>
-<div class="d-none" id="nextDayPlus2Section"><div id="nextDayPlus2Note"></div><div id="nextDayPlus2Table"></div><span id="nextDayPlus2TargetBadge"></span></div>
-<div class="d-none" id="sameDayBuySection"><div id="sameDayBuyNote"></div><div id="sameDayBuyTable"></div><span id="sameDayBuyDateBadge"></span></div>
-
 <div class="row g-3 mb-4">
-    <div class="col-md-3">
+    <div class="col-6 col-md-3">
         <div class="card h-100 shadow-sm border-0 stat-card">
             <div class="card-body py-3">
                 <div class="text-muted small">Hisse</div>
-                <div class="fs-3 fw-bold" id="statTotalCount">0</div>
+                <div class="fs-4 fw-bold" id="statTotalCount">0</div>
             </div>
         </div>
     </div>
-    <div class="col-md-3">
+    <div class="col-6 col-md-3">
         <div class="card h-100 shadow-sm border-0 stat-card">
             <div class="card-body py-3">
-                <div class="text-muted small">Al / Güçlü Al</div>
-                <div class="fs-3 fw-bold" id="statBuyCount">0</div>
+                <div class="text-muted small" id="statBuyLabel">Al / Güçlü Al</div>
+                <div class="fs-4 fw-bold" id="statBuyCount">0</div>
             </div>
         </div>
     </div>
-    <div class="col-md-3">
+    <div class="col-6 col-md-3">
         <div class="card h-100 shadow-sm border-0 stat-card">
             <div class="card-body py-3">
                 <div class="text-muted small">Ort. skor</div>
-                <div class="fs-3 fw-bold" id="statAvgScore">0</div>
+                <div class="fs-4 fw-bold" id="statAvgScore">0</div>
             </div>
         </div>
     </div>
-    <div class="col-md-3">
+    <div class="col-6 col-md-3">
         <div class="card h-100 shadow-sm border-0 stat-card">
             <div class="card-body py-3">
                 <div class="text-muted small">Katılım</div>
-                <div class="fs-3 fw-bold text-success" id="statCompliantCount">0</div>
+                <div class="fs-4 fw-bold text-success" id="statCompliantCount">0</div>
             </div>
         </div>
     </div>
 </div>
 
-<section class="row g-3 mb-4">
-    <div class="col-lg-7">
-        <div class="card h-100 shadow-sm border-0">
-            <div class="card-body">
-                <h2 class="h6 mb-3">En iyi skorlar</h2>
-                <canvas id="topScoresChart" height="130"></canvas>
-            </div>
-        </div>
-    </div>
-    <div class="col-lg-5">
-        <div class="card h-100 shadow-sm border-0">
-            <div class="card-body">
-                <h2 class="h6 mb-3">Sektör (1 ay)</h2>
-                <canvas id="sectorPerformanceChart" height="180"></canvas>
-            </div>
-        </div>
-    </div>
-</section>
-
-<section class="mb-4">
-    <div class="d-flex justify-content-between align-items-center mb-3">
-        <h2 class="h5 mb-0">Öne çıkanlar</h2>
-        <span class="text-muted small">Al / Güçlü Al</span>
-    </div>
-    <div class="alert alert-info d-none" role="alert" id="emptyFilterAlert">
-        Filtreye uyan hisse yok. <a class="alert-link" asp-page="/Index">Temizle</a>
-    </div>
-    <div class="row g-3" id="topOpportunitiesContainer"></div>
-</section>
-
 <section class="mb-4">
     <div class="stocks-panel">
-        <div class="mb-2">
-            <h2 class="h5 mb-0">Tüm hisseler</h2>
+        <div class="mb-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <h2 class="h5 mb-0" id="allStocksTitle">Tüm hisseler</h2>
+            <span class="text-muted small" id="allStocksModeHint">İsteğe bağlı · kasmasın diye sonra yüklenir</span>
         </div>
-        <div class="table-responsive stocks-table-wrap">
+        <div class="alert alert-info d-none" role="alert" id="emptyFilterAlert">
+            Filtreye uyan hisse yok. <a class="alert-link" asp-page="/Index">Temizle</a>
+        </div>
+        <div id="allStocksLazyGate" class="all-stocks-lazy-gate mb-2">
+            <p class="small text-muted mb-2 mb-md-3">
+                İlk açılışta sadece katılım planı yüklenir. Tüm takip listesini görmek için:
+            </p>
+            <button type="button" class="btn btn-sm btn-outline-primary" id="loadAllStocksBtn">
+                Tüm hisseleri yükle
+            </button>
+            <span class="small text-muted ms-2 d-none" id="loadAllStocksStatus"></span>
+        </div>
+        <div class="table-responsive stocks-table-wrap d-none" id="allStocksTableWrap">
             <table class="table table-hover align-middle mb-0 stocks-table">
                 <thead>
                     <tr>
                         <th>Hisse</th>
                         <th>Sektör</th>
-                        <th class="text-end">Tarih</th>
-                        <th class="text-end">Ön. Kap.</th>
-                        <th class="text-end">Yüksek</th>
-                        <th class="text-end">Düşük</th>
-                        <th class="text-end">Kapanış</th>
-                        <th>Gün İçi</th>
                         <th class="text-end">Anlık</th>
-                        <th class="text-end">1 Ay</th>
+                        <th class="text-end">Gün %</th>
                         <th>Katılım</th>
                         <th class="text-end">Skor</th>
-                        <th class="text-center signal-col col-bugun" id="sameDayColHeader">@Analyzer.Application.BistMarketHours.GetSessionDate().ToString("dd.MM")</th>
+                        <th class="text-center signal-col col-bugun" id="sameDayColHeader">Bugün</th>
+                        <th class="text-center signal-col col-yarin" id="tomorrowColHeader">Yarın</th>
                         <th class="text-center signal-col" id="shortHorizonColHeader">2g</th>
                         <th class="text-center signal-col">10g</th>
+                        <th class="text-center col-why" title="Neden bu sinyal?">Neden</th>
                     </tr>
                 </thead>
                 <tbody id="stocksTableBody">
                     <tr id="stocksLoadingRow">
-                        <td colspan="15" class="text-center text-muted py-4">Yükleniyor…</td>
+                        <td colspan="11" class="text-center text-muted py-4">Henüz yüklenmedi.</td>
                     </tr>
                 </tbody>
             </table>
@@ -299,64 +274,34 @@
     </div>
 </section>
 
+@* JS uyumluluk kapları (gizli) *@
+<div class="d-none" id="morningChecklistSection">
+    <span id="morningBuySummary"></span>
+    <span id="morningTradeDateBadge"></span>
+    <span id="morningChecklistHeadline"></span>
+    <div id="morningChecklistItems"></div>
+    <span id="morningRuleNote"></span>
+    <button type="button" id="morningCopyBtn"></button>
+    <div id="morningBuyBanner"></div>
+</div>
+<div class="d-none" id="nextDaySurgeSection"><div id="nextDaySurgeNote"></div><div id="nextDaySurgeTable"></div><span id="nextDaySurgeTargetBadge"></span></div>
+<div class="d-none" id="nextDayPlus2Section"><div id="nextDayPlus2Note"></div><div id="nextDayPlus2Table"></div><span id="nextDayPlus2TargetBadge"></span></div>
+<div class="d-none" id="sameDayBuySection"><div id="sameDayBuyNote"></div><div id="sameDayBuyTable"></div><span id="sameDayBuyDateBadge"></span></div>
+<div class="d-none" id="topOpportunitiesContainer"></div>
+<canvas class="d-none" id="topScoresChart"></canvas>
+<canvas class="d-none" id="sectorPerformanceChart"></canvas>
+
 @section Scripts {
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     <script>
         window.liveDashboardConfig = {
             enabled: @Model.LiveRefreshEnabled.ToString().ToLowerInvariant(),
             deferDataLoad: true,
             intervalSeconds: @Model.LiveRefreshIntervalSeconds,
             onlyParticipationCompliant: @Model.OnlyParticipationCompliant.ToString().ToLowerInvariant(),
-            recommendationFilter: '@(Model.RecommendationFilter?.ToString() ?? "")'
+            recommendationFilter: '@(Model.RecommendationFilter?.ToString() ?? "")',
+            isSessionOpen: @sessionOpen.ToString().ToLowerInvariant(),
+            horizonMode: '@(sessionOpen ? "today" : "tomorrow")'
         };
     </script>
     <script src="~/js/live-dashboard.js" asp-append-version="true"></script>
-    <script>
-        const topScoreLabels = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.FilteredTopOpportunities.Select(x => x.Symbol)));
-        const topScoreValues = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.FilteredTopOpportunities.Select(x => x.Score)));
-        const sectorPerformance = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(
-            Model.FilteredResults
-                .GroupBy(x => x.Sector)
-                .Select(x => new { Sector = x.Key, Performance = Math.Round(x.Average(y => y.MonthlyPerformancePercent), 2) })
-                .OrderByDescending(x => x.Performance)));
-        const sectorLabels = sectorPerformance.map(item => item.Sector);
-        const sectorValues = sectorPerformance.map(item => item.Performance);
-
-        window.topScoresChart = new Chart(document.getElementById('topScoresChart'), {
-            type: 'bar',
-            data: {
-                labels: topScoreLabels,
-                datasets: [{
-                    label: 'Skor',
-                    data: topScoreValues,
-                    backgroundColor: '#0ea5e9'
-                }]
-            },
-            options: {
-                responsive: true,
-                plugins: { legend: { display: false } },
-                scales: { y: { beginAtZero: true, max: 100 } }
-            }
-        });
-
-        window.sectorPerformanceChart = new Chart(document.getElementById('sectorPerformanceChart'), {
-            type: 'bar',
-            data: {
-                labels: sectorLabels,
-                datasets: [{
-                    label: '%',
-                    data: sectorValues,
-                    backgroundColor: sectorValues.map(value => value >= 0 ? '#059669' : '#dc2626')
-                }]
-            },
-            options: {
-                responsive: true,
-                indexAxis: 'y',
-                plugins: { legend: { display: false } },
-                scales: {
-                    x: { ticks: { callback: value => `${value}%` } }
-                }
-            }
-        });
-    </script>
 }

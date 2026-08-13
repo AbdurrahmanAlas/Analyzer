@@ -30,11 +30,27 @@ public static class LiveDashboardMapper
                 x => x.Key,
                 x => Math.Round(x.Average(y => y.MonthlyPerformancePercent), 2));
 
+        var dailyPlan = DailyTradePlanBuilder.Build(dashboard.Results, isSessionOpen);
+        MacroNewsImpactApplier.ApplyToPlan(dailyPlan, dashboard.MacroNews);
+
+        var tomorrowMap = dailyPlan.Buys
+            .Concat(dailyPlan.OpportunityBuys)
+            .GroupBy(b => b.Symbol, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        var macro = dashboard.MacroNews ?? new MacroNewsImpact();
+
+        LiveStockRow Map(StockAnalysisResult x)
+        {
+            tomorrowMap.TryGetValue(x.Symbol, out var planItem);
+            return MapRow(x, planItem, macro);
+        }
+
         var top = filtered
             .Where(x => x.Recommendation is SignalRecommendation.StrongBuy
                 or SignalRecommendation.Buy)
             .Take(10)
-            .Select(MapRow)
+            .Select(Map)
             .ToList();
 
         var nextDayTarget = BistMarketHours.GetNextTradingSessionDate();
@@ -87,14 +103,14 @@ public static class LiveDashboardMapper
         var sameDayBuys = dashboard.Results
             .Where(x => x.ParticipationCompliance.IsCompliant &&
                         x.SameDayRecommendation is SignalRecommendation.Buy
-                            or SignalRecommendation.StrongBuy)
+                            or SignalRecommendation.StrongBuy
+                            or SignalRecommendation.Sell
+                            or SignalRecommendation.StrongSell)
             .OrderBy(x => TechnicalScoreEngine.GetRecommendationSortRank(x.SameDayRecommendation))
             .ThenByDescending(x => x.SessionDayChangePercent ?? -999m)
-            .Take(15)
-            .Select(MapRow)
+            .Take(20)
+            .Select(Map)
             .ToList();
-
-        var dailyPlan = DailyTradePlanBuilder.Build(dashboard.Results, isSessionOpen);
 
         return new LiveDashboardResponse
         {
@@ -114,12 +130,15 @@ public static class LiveDashboardMapper
                 "GÜNLÜK KÂR (katılım): plan tablosu · hisse başına Al/Sat saati. 10g haftalık.",
             BacktestNote =
                 "Varsayılan: skor≥85, 10 işlem günü. Günlük flip için katılım planına bak. Garanti değil.",
-            SameDayColumnLabel = BistMarketHours.GetSessionDate().ToString("dd.MM"),
+            SameDayColumnLabel = isSessionOpen
+                ? $"Bugün {BistMarketHours.GetSessionDate():dd.MM}"
+                : BistMarketHours.GetSessionDate().ToString("dd.MM"),
             ShortHorizonColumnLabel = "2g",
-            Stocks = filtered.Select(MapRow).ToList(),
+            Stocks = filtered.Select(Map).ToList(),
             TopOpportunities = top,
             SectorPerformance = sectorPerformance,
             IsSessionOpen = isSessionOpen,
+            ShowTodaySignalColumn = isSessionOpen,
             TodaySignalChanges = todaySignalChanges,
             NextDaySurgeCandidates = nextDaySurge,
             NextDaySurgeTargetDateText = nextDayTarget.ToString("dd.MM.yyyy"),
@@ -130,15 +149,22 @@ public static class LiveDashboardMapper
                 "Sadece katılım. Yarın ≥+%1; geçmiş isabet ≥%80 · sıkı kurulum. Garanti değil.",
             SameDayBuyCandidates = sameDayBuys,
             SameDayBuyNote =
-                "Bugün kontrol → yarın Al. Geçmiş isabet ≥%75 (hedef ≥+%1). Garanti değil.",
+                "Bugün Al / Sat — aynı gün işlem. Satışta çık, geceye taşıma. Garanti değil.",
             DailyTradePlan = dailyPlan,
             ParticipationBoard = DailyTradePlanBuilder.BuildParticipationBoard(dashboard.Results, dailyPlan),
-            MorningChecklist = DailyTradePlanBuilder.BuildMorningChecklist(dailyPlan)
+            MorningChecklist = DailyTradePlanBuilder.BuildMorningChecklist(dailyPlan),
+            OpportunityNote =
+                "Fırsat AÇIK: katılım · trend+momentum · isabet ≥%40. Daha çok Al; yanlış Al riski yüksek. Garanti değil.",
+            MacroNews = macro
         };
     }
 
-    private static LiveStockRow MapRow(StockAnalysisResult stock)
+    private static LiveStockRow MapRow(
+        StockAnalysisResult stock,
+        DailyTradePlanItem? tomorrowPlan,
+        MacroNewsImpact macroNews)
     {
+        var tomorrow = SignalWhyBuilder.ResolveTomorrow(stock, tomorrowPlan);
         return new LiveStockRow
         {
             Symbol = stock.Symbol,
@@ -169,6 +195,14 @@ public static class LiveDashboardMapper
             SameDayRecommendationText = stock.SameDayLabel,
             SameDayRecommendationBadge = IndexModel.GetRecommendationBadge(stock.SameDayRecommendation),
             SameDaySummary = stock.SameDaySummary,
+            SameDayHitRatePercent = stock.SameDayHitRatePercent,
+            SameDayHitSampleCount = stock.SameDayHitSampleCount,
+            TomorrowRecommendation = tomorrow.Rec,
+            TomorrowRecommendationText = tomorrow.Text,
+            TomorrowRecommendationBadge = tomorrow.Badge,
+            TomorrowSummary = tomorrow.Summary,
+            TomorrowHitRatePercent = tomorrow.Hit,
+            SignalWhyLines = SignalWhyBuilder.Build(stock, tomorrowPlan, macroNews),
             ComplianceStatus = stock.ParticipationCompliance.Status.ToString(),
             ComplianceText = IndexModel.GetComplianceText(stock.ParticipationCompliance.Status),
             ComplianceBadge = IndexModel.GetComplianceBadge(stock.ParticipationCompliance.Status),

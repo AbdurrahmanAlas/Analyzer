@@ -273,7 +273,7 @@ main {
 .katilim-plan-table-wrap {
   background: #fff;
   border-radius: 0.75rem;
-  overflow: hidden;
+  overflow: visible;
   border: 1px solid #cbd5e1;
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
 }
@@ -307,8 +307,12 @@ main {
   background: linear-gradient(90deg, #d1fae5 0%, #ecfdf5 45%, #fff 100%);
 }
 
-.katilim-plan-table tbody tr.tone-al {
-  background: linear-gradient(90deg, #bae6fd 0%, #e0f2fe 45%, #fff 100%);
+.katilim-plan-table tbody tr.tone-down {
+  background: linear-gradient(90deg, #fecdd3 0%, #ffe4e6 45%, #fff 100%);
+}
+
+.katilim-plan-table tbody tr.tone-neutral {
+  background: #fff;
 }
 
 .katilim-plan-table .badge {
@@ -438,6 +442,27 @@ main {
   background: linear-gradient(90deg, #6ee7b7, #a7f3d0 50%, #ecfdf5);
 }
 
+.katilim-board-table tbody tr.tone-opportunity,
+.opportunity-plan-table tbody tr.tone-opportunity,
+.katilim-plan-table tbody tr.tone-opportunity {
+  background: linear-gradient(90deg, #fde68a, #fef3c7 45%, #fffbeb);
+}
+
+.opportunity-plan-card {
+  background: linear-gradient(145deg, #fffbeb 0%, #fef3c7 40%, #ffedd5 100%);
+  border-radius: 1rem;
+  border: 1px solid rgba(245, 158, 11, 0.35) !important;
+}
+
+.opportunity-plan-table thead th {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #92400e;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.65);
+}
+
 .katilim-board-table tbody tr.tone-al {
   background: linear-gradient(90deg, #7dd3fc, #bae6fd 50%, #f0f9ff);
 }
@@ -558,4 +583,155 @@ main {
 
 .morning-copy-ok {
   background: #065f46 !important;
+}
+
+.macro-news-card {
+  background: linear-gradient(135deg, #f8fafc 0%, #eef6f7 100%);
+  border: 1px solid #d9e6ea !important;
+}
+
+.macro-news-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.macro-news-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4rem;
+  font-size: 0.86rem;
+  line-height: 1.35;
+}
+
+.macro-news-title {
+  color: #0f172a;
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.macro-news-title:hover {
+  text-decoration: underline;
+}
+
+.mode-today.d-none,
+.mode-tomorrow.d-none {
+  display: none !important;
+}
+
+.filter-bar .form-text {
+  font-size: 0.75rem;
+  margin-top: 0.25rem;
+}
+
+.all-stocks-lazy-gate,
+.macro-news-lazy-gate {
+  padding: 0.85rem 1rem;
+  background: #f8fafc;
+  border: 1px dashed #cbd5e1;
+  border-radius: 8px;
+}
+
+.why-eye-btn {
+  position: relative;
+  border: 0;
+  background: transparent;
+  padding: 0.2rem 0.35rem;
+  cursor: help;
+  line-height: 1;
+}
+
+.why-eye-icon {
+  display: block;
+  color: #334155;
+  opacity: 0.85;
+}
+
+.why-eye-btn:hover .why-eye-icon {
+  color: #0f766e;
+  opacity: 1;
+}
+
+.why-popup {
+  display: none;
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 1080;
+  width: min(22rem, 72vw);
+  padding: 0.7rem 0.85rem;
+  text-align: left;
+  background: #0f172a;
+  color: #e2e8f0;
+  border-radius: 10px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.35);
+  font-size: 0.78rem;
+  line-height: 1.35;
+  white-space: normal;
+  pointer-events: none;
+}
+
+.why-popup.is-fixed-open {
+  display: block !important;
+  position: fixed;
+  pointer-events: auto;
+}
+
+/* table-responsive baloncuğu kesmesin */
+#todayPlanTable .table-responsive,
+#participationBoardTable .table-responsive,
+#dailyPlanBuysTable .table-responsive,
+#opportunityPlanTable .table-responsive,
+.stocks-table-wrap {
+  overflow: visible !important;
+}
+
+.why-popup::after {
+  content: "";
+  position: absolute;
+  right: 0.85rem;
+  top: 100%;
+  border: 6px solid transparent;
+  border-top-color: #0f172a;
+}
+
+.why-eye-btn:hover .why-popup,
+.why-eye-btn:focus .why-popup,
+.why-eye-btn:focus-within .why-popup {
+  display: block;
+}
+
+.why-popup-title {
+  display: block;
+  font-weight: 700;
+  color: #fff;
+  margin-bottom: 0.35rem;
+}
+
+.why-list {
+  margin: 0;
+  padding-left: 1rem;
+}
+
+.why-list li {
+  margin-bottom: 0.2rem;
+}
+
+.why-empty {
+  opacity: 0.85;
+}
+
+tr:nth-last-child(-n+3) .why-popup {
+  bottom: auto;
+  top: calc(100% + 8px);
+}
+
+tr:nth-last-child(-n+3) .why-popup::after {
+  top: auto;
+  bottom: 100%;
+  border-top-color: transparent;
+  border-bottom-color: #0f172a;
 }

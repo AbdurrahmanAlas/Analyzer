@@ -18,7 +18,7 @@ public static class BistParticipationComplianceCatalog
     {
         "ALFAS", "ASELS", "AYEN", "BIMAS", "BUCIM", "CANTE", "CIMSA", "CWENE",
         "EKGYO", "ENJSA", "EREGL", "EUPWR", "GENIL", "GESAN", "GUBRF", "ISDMR",
-        "KCAER", "KLSER", "KRDMD", "LOGO", "MAVI", "PARSN", "PETKM", "PNSUT",
+        "KCAER", "KLSER", "KRDMD", "KTLEV", "LOGO", "MAVI", "PARSN", "PETKM", "PNSUT",
         "QUAGR", "TKFEN", "TUPRS", "YEOTK"
     };
 

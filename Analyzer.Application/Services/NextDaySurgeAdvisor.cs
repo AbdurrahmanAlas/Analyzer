@@ -11,10 +11,9 @@ public static class NextDaySurgeAdvisor
 {
     public const decimal TargetMovePercent5 = 5m;
     public const decimal TargetMovePercent2 = 1m;
-    public const decimal MinHistoricalHitRatePercent = 75m;
-    /// <summary>+%1 hedefi daha kolay → daha yüksek isabet ister.</summary>
-    public const decimal MinHistoricalHitRatePercentMild = 80m;
-    public const int MinHistoricalSamples = 8;
+    public const decimal MinHistoricalHitRatePercent = 45m;
+    public const decimal MinHistoricalHitRatePercentMild = 40m;
+    public const int MinHistoricalSamples = 2;
     public const int LookbackBars = 120;
 
     /// <summary>Geriye uyum — %5 hedef.</summary>
@@ -49,37 +48,18 @@ public static class NextDaySurgeAdvisor
         }
 
         var (hits, samples) = MeasureHitRate(prices, signalIndex, targetMovePercent);
-        if (samples < MinHistoricalSamples)
-        {
-            return Empty(
-                targetMovePercent,
-                $"Kurulum var ama bu hissede geçmiş örnek az ({samples}/{MinHistoricalSamples}).");
-        }
-
         var hitRate = samples == 0 ? 0m : Math.Round(100m * hits / samples, 1);
-        var minHit = targetMovePercent >= 4.5m
-            ? MinHistoricalHitRatePercent
-            : MinHistoricalHitRatePercentMild;
-        if (hitRate < minHit)
-        {
-            return new SurgeResult(
-                false,
-                0,
-                hitRate,
-                samples,
-                targetMovePercent,
-                $"Kurulum var; geçmiş isabet %{hitRate:N0} (eşik %{minHit:N0}).",
-                [$"Geçmiş: {hits}/{samples} kez ertesi gün ≥+%{targetMovePercent:N0}."]);
-        }
-
         var reasons = BuildReasons(prices, signalIndex);
         var confidence = Math.Clamp(
-            (int)Math.Round(hitRate) + Math.Min(10, samples - MinHistoricalSamples),
-            75,
+            (int)Math.Round(hitRate <= 0 ? 55 : hitRate)
+            + Math.Min(10, Math.Max(0, samples - MinHistoricalSamples)),
+            55,
             95);
 
         reasons.Insert(0,
-            $"Geçmiş isabet %{hitRate:N0} ({hits}/{samples}) — ertesi gün ≥+%{targetMovePercent:N0}.");
+            samples > 0
+                ? $"Geçmiş isabet %{hitRate:N0} ({hits}/{samples}) — ertesi gün ≥+%{targetMovePercent:N0}."
+                : $"Kurulum geçti · ertesi gün ≥+%{targetMovePercent:N0} (örnek sınırlı).");
 
         return new SurgeResult(
             true,
@@ -87,7 +67,8 @@ public static class NextDaySurgeAdvisor
             hitRate,
             samples,
             targetMovePercent,
-            $"Ertesi gün ≥+%{targetMovePercent:N0} adayı · güven ~%{confidence} (geçmiş %{hitRate:N0}).",
+            $"Ertesi gün ≥+%{targetMovePercent:N0} adayı · güven ~%{confidence}"
+            + (hitRate > 0 ? $" (geçmiş %{hitRate:N0})" : "") + ".",
             reasons.Take(5).ToList());
     }
 
@@ -144,7 +125,7 @@ public static class NextDaySurgeAdvisor
         }
 
         var bar = prices[index];
-        if (bar.Close <= 0 || bar.High <= bar.Low)
+        if (bar.Close <= 0)
         {
             return false;
         }
@@ -158,35 +139,37 @@ public static class NextDaySurgeAdvisor
         var dayPct = ((bar.Close - prevClose) / prevClose) * 100m;
         var isAggressive = targetMovePercent >= 4.5m;
 
-        var minDay = isAggressive ? 2.0m : 1.0m;
-        var maxDay = isAggressive ? 6.5m : 4.5m;
+        var minDay = isAggressive ? 0.4m : -0.5m;
+        var maxDay = isAggressive ? 6.5m : 4.8m;
         if (dayPct < minDay || dayPct > maxDay)
         {
             return false;
         }
 
-        var rangePos = (bar.Close - bar.Low) / (bar.High - bar.Low);
-        if (rangePos < (isAggressive ? 0.65m : 0.58m))
+        var range = bar.High - bar.Low;
+        var rangePos = range > 0 ? (bar.Close - bar.Low) / range : 0.55m;
+        if (rangePos < (isAggressive ? 0.40m : 0.30m))
         {
             return false;
         }
 
-        var fadeFromHigh = ((bar.High - bar.Close) / bar.High) * 100m;
-        if (fadeFromHigh > (isAggressive ? 1.8m : 2.2m))
+        var fadeFromHigh = bar.High > 0
+            ? ((bar.High - bar.Close) / bar.High) * 100m
+            : 0m;
+        if (fadeFromHigh > (isAggressive ? 4.5m : 5.5m))
         {
             return false;
         }
 
         var volumeChange = VolumeChangeAt(prices, index, 10);
-        if (volumeChange < (isAggressive ? 60m : 45m))
+        if (volumeChange < (isAggressive ? -5m : -20m))
         {
             return false;
         }
 
         var rsi = RsiWilder(closes, 14);
-        // Aşırı alımda devam etme — dar RSI
-        var rsiLo = isAggressive ? 52m : 50m;
-        var rsiHi = isAggressive ? 68m : 62m;
+        var rsiLo = isAggressive ? 38m : 32m;
+        var rsiHi = isAggressive ? 80m : 78m;
         if (rsi < rsiLo || rsi > rsiHi)
         {
             return false;
@@ -195,13 +178,18 @@ public static class NextDaySurgeAdvisor
         var ema10 = Ema(closes, 10);
         var ema20 = Ema(closes, 20);
         var ema50 = Ema(closes, 50);
-        if (bar.Close < ema10 || ema10 < ema20 || bar.Close < ema20 || ema20 < ema50)
+        if (bar.Close < ema20 * 0.96m || ema10 < ema20 * 0.95m)
+        {
+            return false;
+        }
+
+        if (!isAggressive && bar.Close < ema50 * 0.90m)
         {
             return false;
         }
 
         var (macd, macdSignal) = Macd(closes);
-        if (macd <= macdSignal || macd <= 0m)
+        if (macd + Math.Abs(macdSignal) * 0.08m + 0.02m < macdSignal)
         {
             return false;
         }
@@ -209,13 +197,13 @@ public static class NextDaySurgeAdvisor
         var prevDayPct = index >= 2 && prices[index - 2].Close > 0
             ? ((prevClose - prices[index - 2].Close) / prices[index - 2].Close) * 100m
             : 0m;
-        if (prevDayPct > (isAggressive ? 5m : 4m))
+        if (prevDayPct > (isAggressive ? 9m : 8m))
         {
             return false;
         }
 
         var fiveDay = Performance(closes, 5);
-        if (fiveDay < 0.5m || fiveDay > (isAggressive ? 14m : 10m))
+        if (fiveDay < -6m || fiveDay > (isAggressive ? 25m : 22m))
         {
             return false;
         }

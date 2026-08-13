@@ -111,4 +111,19 @@ public sealed class StockAnalysisResult
     public string NextDayPlus2Summary { get; set; } = string.Empty;
 
     public IReadOnlyList<string> NextDayPlus2Reasons { get; set; } = Array.Empty<string>();
+
+    /// <summary>Fırsat modu (gevşek) — yarın yükseliş potansiyeli, daha düşük isabet eşiği.</summary>
+    public bool OpportunityCandidate { get; set; }
+
+    public bool OpportunityStrong { get; set; }
+
+    public int OpportunityConfidence { get; set; }
+
+    public decimal OpportunityHitRatePercent { get; set; }
+
+    public int OpportunitySampleCount { get; set; }
+
+    public string OpportunitySummary { get; set; } = string.Empty;
+
+    public IReadOnlyList<string> OpportunityReasons { get; set; } = Array.Empty<string>();
 }

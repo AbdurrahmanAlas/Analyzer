@@ -45,32 +45,28 @@ public static class ShortHorizonScoreEngine
         var macdOk = macd > macdSignal;
         var dayNotDown = day >= 0m;
 
-        // Kurulum A: trend içi geri çekilme (sıkı)
         var pullbackBuy =
             aboveEma50 &&
             uptrend &&
-            latest.Close >= ema20 * 0.99m &&
-            latest.Close <= bbMid * 1.01m &&
-            rsi >= 42m && rsi <= 50m &&
-            day >= -1.2m && day <= 0.5m &&
-            twoDay >= -2.5m && twoDay <= 0.8m &&
-            fiveDay > 0.5m &&
+            latest.Close >= ema20 * 0.97m &&
+            latest.Close <= bbMid * 1.04m &&
+            rsi >= 35m && rsi <= 58m &&
+            day >= -2.5m && day <= 1.5m &&
+            twoDay >= -4m && twoDay <= 2m &&
+            fiveDay > -1m &&
             macdOk &&
-            macd > 0m &&
-            volumeChange >= 5m &&
-            latest.Close < bbUpper;
+            volumeChange >= -10m &&
+            latest.Close < bbUpper * 1.01m;
 
-        // Kurulum B: kontrollü toparlanma (daha sıkı hacim)
         var bounceBuy =
             aboveEma50 &&
             uptrend &&
-            rsi >= 42m && rsi <= 48m &&
-            day >= 0.5m && day <= 2.0m &&
-            twoDay >= -2.5m && twoDay <= 0.5m &&
+            rsi >= 35m && rsi <= 55m &&
+            day >= 0.2m && day <= 3.0m &&
+            twoDay >= -3.5m && twoDay <= 1.5m &&
             macdOk &&
-            macd > 0m &&
-            volumeChange >= 15m &&
-            latest.Close > ema10;
+            volumeChange >= -5m &&
+            latest.Close > ema10 * 0.99m;
 
         if (pullbackBuy || bounceBuy)
         {
@@ -78,11 +74,11 @@ public static class ShortHorizonScoreEngine
             reasons.Add(pullbackBuy
                 ? $"Trend içi geri çekilme Al (~{HorizonTradingDays} gün)."
                 : $"Kontrollü toparlanma Al (~{HorizonTradingDays} gün).");
-            reasons.Add("EMA50 üstü + RSI 42–50 + MACD>0 + hacim teyidi.");
+            reasons.Add("EMA50 üstü + RSI + MACD (bol Al modu).");
 
-            if (rsi >= 44m && rsi <= 48m) score += 3;
-            if (volumeChange >= 15m) score += 3;
-            if (fiveDay >= 1m && fiveDay <= 6m) score += 2;
+            if (rsi >= 42m && rsi <= 52m) score += 4;
+            if (volumeChange >= 5m) score += 4;
+            if (fiveDay >= 0.5m && fiveDay <= 8m) score += 3;
 
             score = Math.Clamp(score, BuyMinimumScore, 100);
             return new ShortHorizonResult(score, Map(score), reasons);

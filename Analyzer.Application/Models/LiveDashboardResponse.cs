@@ -69,7 +69,7 @@ public sealed class LiveDashboardResponse
         Array.Empty<LiveStockRow>();
 
     public string SameDayBuyNote { get; set; } =
-        "Günlük kâr: sarı tarih = Al ise sabah al; gün içinde Sat gelince çık. 10g’ye bakma. Garanti yok.";
+        "Bugün Al / Sat — aynı gün işlem. Satışta çık, geceye taşıma. Garanti değil.";
 
     public DailyTradePlan DailyTradePlan { get; set; } = new();
 
@@ -79,6 +79,21 @@ public sealed class LiveDashboardResponse
 
     /// <summary>Gün başı tek sefer: Al listesi + Sat alarmları (alıp bekletme değil).</summary>
     public MorningOneShotChecklist MorningChecklist { get; set; } = new();
+
+    public string OpportunityNote { get; set; } =
+        "Fırsat modu: katılım · gevşek kurulum · isabet ≥%55. Daha çok aday, daha yüksek hata riski. Garanti değil.";
+
+    /// <summary>Makro haber tarama (Fed / TCMB / enflasyon) ve oran bias’ı.</summary>
+    public MacroNewsImpact MacroNews { get; set; } = new();
+
+    /// <summary>Seans açıkken “Bugün” sinyal sütunu göster.</summary>
+    public bool ShowTodaySignalColumn { get; set; }
+
+    /// <summary>Tüm takip listesi yüklendi mi (lazy).</summary>
+    public bool AllStocksLoaded { get; set; }
+
+    /// <summary>Analiz arka planda sürüyor — istemci kısa süre sonra tekrar sormalı.</summary>
+    public bool IsPending { get; set; }
 }
 
 public sealed class NextDaySurgeRow
@@ -165,6 +180,24 @@ public sealed class LiveStockRow
     public string SameDayRecommendationBadge { get; set; } = "bg-secondary";
 
     public string SameDaySummary { get; set; } = string.Empty;
+
+    public decimal SameDayHitRatePercent { get; set; }
+
+    public int SameDayHitSampleCount { get; set; }
+
+    /// <summary>Yarın (sonraki işlem günü) plan sinyali.</summary>
+    public string TomorrowRecommendation { get; set; } = "Hold";
+
+    public string TomorrowRecommendationText { get; set; } = "Bekle";
+
+    public string TomorrowRecommendationBadge { get; set; } = "bg-secondary";
+
+    public string TomorrowSummary { get; set; } = string.Empty;
+
+    public decimal TomorrowHitRatePercent { get; set; }
+
+    /// <summary>Göz ikonu popup satırları — neden Al/Güçlü Al.</summary>
+    public IReadOnlyList<string> SignalWhyLines { get; set; } = Array.Empty<string>();
 
     public string ComplianceStatus { get; set; } = string.Empty;
 

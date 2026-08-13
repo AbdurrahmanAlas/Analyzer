@@ -7,6 +7,7 @@ using Analyzer.Application.Models;
 using Analyzer.Application.Services;
 using Analyzer.Domain.Enums;
 using Analyzer.Infrastructure.MarketData;
+using Analyzer.Infrastructure.News;
 using Analyzer.Infrastructure.Repositories;
 using Analyzer.Infrastructure.Services;
 using Analyzer.Jobs;
@@ -146,7 +147,7 @@ else
             "https://www.isyatirim.com.tr/";
 
         client.BaseAddress = new Uri(baseUrl);
-        client.Timeout = TimeSpan.FromSeconds(12);
+        client.Timeout = TimeSpan.FromSeconds(6);
         client.DefaultRequestHeaders.UserAgent.ParseAdd(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
     });
@@ -171,6 +172,13 @@ else
 }
 
 builder.Services.AddScoped<IStockAnalysisService, StockAnalysisService>();
+builder.Services.AddHttpClient<IMacroNewsImpactService, GoogleNewsRssMacroNewsService>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(3);
+    client.DefaultRequestHeaders.TryAddWithoutValidation(
+        "User-Agent",
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36");
+});
 builder.Services.AddScoped<IDashboardLiveService, DashboardLiveService>();
 builder.Services.AddHostedService<DashboardWarmupHostedService>();
 builder.Services.AddScoped<IIntradaySignalTracker, IntradaySignalTracker>();
@@ -302,12 +310,50 @@ app.MapGet("/katilim-endeksi", context =>
     return Task.CompletedTask;
 });
 
+app.MapGet("/api/dashboard/macro-news", async (
+    IMacroNewsImpactService macroNewsImpactService,
+    ILoggerFactory loggerFactory,
+    CancellationToken cancellationToken) =>
+{
+    try
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(8));
+        var news = await macroNewsImpactService.GetImpactAsync(cts.Token);
+        return Results.Json(news);
+    }
+    catch (OperationCanceledException)
+    {
+        return Results.Json(new MacroNewsImpact
+        {
+            Stance = "Neutral",
+            StanceLabel = "Zaman aşımı",
+            StanceBadge = "bg-warning text-dark",
+            Summary = "Haber taraması zaman aşımına uğradı. Tekrar deneyin.",
+            FetchedAt = DateTime.Now
+        });
+    }
+    catch (Exception exception)
+    {
+        loggerFactory.CreateLogger("MacroNewsApi").LogWarning(exception, "Makro haber API hatasi.");
+        return Results.Json(new MacroNewsImpact
+        {
+            Stance = "Neutral",
+            StanceLabel = "Hata",
+            StanceBadge = "bg-danger",
+            Summary = "Haberler alınamadı (ağ). Biraz sonra tekrar deneyin.",
+            FetchedAt = DateTime.Now
+        });
+    }
+});
+
 app.MapGet("/api/dashboard/live", async (
     IDashboardLiveService liveService,
     IIntradaySignalTracker intradaySignalTracker,
     ILoggerFactory loggerFactory,
     bool? onlyParticipationCompliant,
     string? recommendationFilter,
+    bool? includeAllStocks,
     CancellationToken cancellationToken) =>
 {
     try
@@ -320,27 +366,56 @@ app.MapGet("/api/dashboard/live", async (
             filter = parsedFilter;
         }
 
-        var (dashboard, fromCache) = await liveService.GetDashboardAsync(cancellationToken);
+        var loadAll = includeAllStocks == true;
+        var (dashboard, fromCache, isPending) = await liveService.GetDashboardAsync(cancellationToken, loadAll);
 
-        // Seans acikken her yenilemede takip et (onbellek olsa bile durum kaydi guncellenir).
-        if (BistMarketHours.IsSessionOpen() && dashboard.Results.Count > 0)
+        // SQL asla paneli kilitlemesin (named instance / lock gecikmesi)
+        IReadOnlyList<IntradaySignalChangeDto> todayChanges = Array.Empty<IntradaySignalChangeDto>();
+        if (!isPending)
         {
-            await intradaySignalTracker.TrackAsync(dashboard.Results, cancellationToken);
-        }
+            try
+            {
+                using var dbCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                dbCts.CancelAfter(TimeSpan.FromMilliseconds(800));
 
-        var todayChanges = await intradaySignalTracker.GetTodayChangesAsync(cancellationToken);
+                if (BistMarketHours.IsSessionOpen() && dashboard.Results.Count > 0)
+                {
+                    await intradaySignalTracker.TrackAsync(dashboard.Results, dbCts.Token);
+                }
+
+                todayChanges = await intradaySignalTracker.GetTodayChangesAsync(dbCts.Token);
+            }
+            catch (Exception)
+            {
+                todayChanges = Array.Empty<IntradaySignalChangeDto>();
+            }
+        }
+        // Panel açılışında katılım odaklı; tüm liste yüklenirken filtreyi koru
+        var onlyKatilim = loadAll
+            ? (onlyParticipationCompliant ?? false)
+            : true;
+
         var response = LiveDashboardMapper.Map(
             dashboard,
             fromCache,
-            onlyParticipationCompliant ?? false,
+            onlyKatilim,
             filter,
             todayChanges,
             BistMarketHours.IsSessionOpen());
 
-        if (dashboard.Results.Count == 0)
+        response.AllStocksLoaded = loadAll;
+        response.IsPending = isPending;
+
+        if (!isPending && dashboard.Results.Count == 0)
         {
             response.HasError = true;
             response.ErrorMessage = "Hisse verisi alınamadı. Ağ veya veri sağlayıcı sorununu kontrol edin.";
+        }
+
+        if (isPending)
+        {
+            response.HasError = false;
+            response.ErrorMessage = null;
         }
 
         return Results.Json(response);

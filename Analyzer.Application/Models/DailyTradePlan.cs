@@ -24,6 +24,12 @@ public sealed class DailyTradePlan
     public IReadOnlyList<string> Steps { get; set; } = Array.Empty<string>();
 
     public IReadOnlyList<DailyTradePlanItem> Buys { get; set; } = Array.Empty<DailyTradePlanItem>();
+
+    /// <summary>Fırsat modu adayları (sıkı plandan ayrı, daha gevşek).</summary>
+    public IReadOnlyList<DailyTradePlanItem> OpportunityBuys { get; set; } =
+        Array.Empty<DailyTradePlanItem>();
+
+    public string OpportunitySummary { get; set; } = string.Empty;
 }
 
 public sealed class DailyTradePlanItem
@@ -70,6 +76,8 @@ public sealed class DailyTradePlanItem
     public string ExpectedGainRangeText { get; set; } = string.Empty;
 
     public string RowTone { get; set; } = "tone-al";
+
+    public bool IsOpportunity { get; set; }
 }
 
 /// <summary>Katılım uygun hisselerin canlı panosu.</summary>
@@ -89,6 +97,11 @@ public sealed class ParticipationBoardRow
 
     public string SameDayBadge { get; set; } = "bg-secondary";
 
+    /// <summary>Yarın planı / fırsat sinyali (varsa).</summary>
+    public string PlanSignalText { get; set; } = string.Empty;
+
+    public string PlanSignalBadge { get; set; } = string.Empty;
+
     public string PlanBuyAt { get; set; } = string.Empty;
 
     public string PlanSellAt { get; set; } = string.Empty;
@@ -98,6 +111,8 @@ public sealed class ParticipationBoardRow
     public string HitRateText { get; set; } = string.Empty;
 
     public bool InDailyPlan { get; set; }
+
+    public bool InOpportunityPlan { get; set; }
 
     public string ToneClass { get; set; } = "tone-neutral";
 }

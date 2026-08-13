@@ -101,7 +101,8 @@ public static class BistTrackedStocks
         new("EKGYO", "Emlak Konut GYO", "GYO"),
         new("ISGYO", "Is GYO", "GYO"),
         new("VKGYO", "Vakif GYO", "GYO"),
-        new("GENIL", "Gen Ilac", "Saglik")
+        new("GENIL", "Gen Ilac", "Saglik"),
+        new("KTLEV", "Katilimevim", "Finansman")
     ];
 
     public static int GetStockId(string symbol)

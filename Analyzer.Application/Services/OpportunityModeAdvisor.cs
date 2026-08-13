@@ -9,8 +9,8 @@ namespace Analyzer.Application.Services;
 public static class OpportunityModeAdvisor
 {
     public const decimal HitTargetPercent = 0.35m;
-    public const decimal MinHistoricalHitRatePercent = 45m;
-    public const int MinHistoricalSamples = 2;
+    public const decimal MinHistoricalHitRatePercent = 55m;
+    public const int MinHistoricalSamples = 4;
     public const int LookbackBars = 140;
 
     public sealed record Result(

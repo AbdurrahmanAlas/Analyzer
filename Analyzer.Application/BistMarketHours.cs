@@ -54,10 +54,16 @@ public static class BistMarketHours
     public static DateTime AddTradingDays(DateTime date, int tradingDays)
     {
         var d = date.Date;
-        var left = tradingDays;
+        if (tradingDays == 0)
+        {
+            return d;
+        }
+
+        var step = tradingDays > 0 ? 1 : -1;
+        var left = Math.Abs(tradingDays);
         while (left > 0)
         {
-            d = d.AddDays(1);
+            d = d.AddDays(step);
             if (d.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday))
             {
                 left--;
@@ -65,6 +71,32 @@ public static class BistMarketHours
         }
 
         return d;
+    }
+
+    /// <summary>
+    /// Kontrol dropdown: geçmiş 3 + bugün (seans günü) + gelecek 2 işlem günü.
+    /// </summary>
+    public static IReadOnlyList<ControlDateOption> GetControlDateOptions(DateTime? istanbulTime = null)
+    {
+        var now = istanbulTime ?? GetIstanbulNow();
+        var session = GetSessionDate(now);
+        // Hafta sonu: son Cuma’yı “bugün” referansı yap
+        while (session.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
+        {
+            session = session.AddDays(-1);
+        }
+
+        var list = new List<ControlDateOption>();
+        for (var i = 3; i >= 1; i--)
+        {
+            var d = AddTradingDays(session, -i);
+            list.Add(new ControlDateOption(d, "past", $"{d:dd.MM.yyyy} · geçmiş"));
+        }
+
+        list.Add(new ControlDateOption(session, "today", $"{session:dd.MM.yyyy} · bugün"));
+        list.Add(new ControlDateOption(AddTradingDays(session, 1), "forward", $"{AddTradingDays(session, 1):dd.MM.yyyy} · yarın"));
+        list.Add(new ControlDateOption(AddTradingDays(session, 2), "forward", $"{AddTradingDays(session, 2):dd.MM.yyyy} · +2 gün"));
+        return list;
     }
 
     private static TimeZoneInfo ResolveIstanbulTimeZone()
@@ -79,3 +111,5 @@ public static class BistMarketHours
         }
     }
 }
+
+public sealed record ControlDateOption(DateTime Date, string Kind, string Label);

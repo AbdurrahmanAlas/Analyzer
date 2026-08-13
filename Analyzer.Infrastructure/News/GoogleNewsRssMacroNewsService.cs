@@ -20,10 +20,12 @@ public sealed class GoogleNewsRssMacroNewsService : IMacroNewsImpactService
 
     private static readonly (string Query, string Category)[] Feeds =
     [
-        ("TCMB OR PPK OR \"faiz kararı\" OR \"merkez bankası\"", "TCMB"),
-        ("Fed OR FOMC OR \"Powell\" faiz", "Fed"),
-        ("enflasyon OR TÜFE OR \"enflasyon raporu\" OR CPI", "Enflasyon"),
-        ("\"jeopolitik\" OR petrol OR OPEC BIST OR Borsa", "Jeopolitik")
+        ("TCMB OR PPK OR \"faiz kararı\" OR \"merkez bankası\" OR Erdoğan ekonomi", "TCMB"),
+        ("Fed OR FOMC OR Trump OR Powell faiz OR tarifeler", "Fed"),
+        ("enflasyon OR TÜFE OR \"enflasyon raporu\" OR CPI Türkiye", "Enflasyon"),
+        ("\"jeopolitik\" OR petrol OR OPEC BIST OR Borsa İstanbul", "Jeopolitik"),
+        ("Erdoğan OR \"cumhurbaşkanı\" borsa OR faiz OR enflasyon", "Siyaset"),
+        ("Trump OR \"Beyaz Saray\" tarif OR gümrük BIST OR Türkiye", "Trump")
     ];
 
     private readonly HttpClient _httpClient;
@@ -40,9 +42,14 @@ public sealed class GoogleNewsRssMacroNewsService : IMacroNewsImpactService
         _logger = logger;
     }
 
-    public async Task<MacroNewsImpact> GetImpactAsync(CancellationToken cancellationToken = default)
+    public async Task<MacroNewsImpact> GetImpactAsync(
+        CancellationToken cancellationToken = default,
+        DateTime? asOfDate = null)
     {
-        if (_cache.TryGetValue(CacheKey, out MacroNewsImpact? cached) && cached is not null)
+        var day = (asOfDate ?? DateTime.Today).Date;
+        var cacheKey = $"{CacheKey}:{day:yyyyMMdd}";
+
+        if (_cache.TryGetValue(cacheKey, out MacroNewsImpact? cached) && cached is not null)
         {
             cached.FromCache = true;
             return cached;
@@ -50,20 +57,23 @@ public sealed class GoogleNewsRssMacroNewsService : IMacroNewsImpactService
 
         try
         {
-            // Butonla yükleme — panel açılışını kilitlemez; ~6sn yeter
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            budget.CancelAfter(TimeSpan.FromMilliseconds(6000));
+            budget.CancelAfter(TimeSpan.FromMilliseconds(7000));
 
-            var tasks = Feeds.Select(f => FetchFeedAsync(f.Query, f.Category, budget.Token)).ToArray();
+            var dateFilter = $" after:{day.AddDays(-2):yyyy-MM-dd} before:{day.AddDays(1):yyyy-MM-dd}";
+            var tasks = Feeds.Select(f => FetchFeedAsync(f.Query + dateFilter, f.Category, budget.Token)).ToArray();
             var batches = await Task.WhenAll(tasks);
             var items = batches.SelectMany(x => x).ToList();
 
             var impact = MacroNewsImpactClassifier.Build(items);
             impact.FetchedAt = DateTime.Now;
             impact.FromCache = false;
+            impact.AsOfDateText = day.ToString("dd.MM.yyyy");
+            impact.ScenarioNotes = MacroNewsImpactClassifier.BuildScenarioNotes(items, impact);
+            impact.StockImpactNotes = MacroNewsImpactClassifier.BuildStockImpactNotes(impact);
             if (items.Count > 0)
             {
-                _cache.Set(CacheKey, impact, CacheTtl);
+                _cache.Set(cacheKey, impact, CacheTtl);
             }
 
             return impact;
@@ -71,12 +81,18 @@ public sealed class GoogleNewsRssMacroNewsService : IMacroNewsImpactService
         catch (OperationCanceledException)
         {
             _logger.LogInformation("Makro haber taraması zaman aşımı — panel bekletilmedi.");
-            return Neutral("Haber taraması zaman aşımı · oranlara bias yok.");
+            var n = Neutral("Haber taraması zaman aşımı · oranlara bias yok.");
+            n.AsOfDateText = day.ToString("dd.MM.yyyy");
+            n.ScenarioNotes = MacroNewsImpactClassifier.BuildScenarioNotes([], n);
+            n.StockImpactNotes = MacroNewsImpactClassifier.BuildStockImpactNotes(n);
+            return n;
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Makro haber taraması başarısız.");
-            return Neutral("Haber taraması yapılamadı (ağ). Oranlara bias uygulanmadı.");
+            var n = Neutral("Haber taraması yapılamadı (ağ). Oranlara bias uygulanmadı.");
+            n.AsOfDateText = day.ToString("dd.MM.yyyy");
+            return n;
         }
     }
 
@@ -222,17 +238,34 @@ public static class MacroNewsImpactClassifier
         // Risk-off
         if (ContainsAny(t, "faiz artirim", "faiz artışı", "faiz artisi", "sikilasma", "sıkılaşma",
                 "hawkish", "savas", "savaş", "jeopolitik gerilim", "petrol yuksel", "petrol yüksel",
-                "enflasyon yuksel", "enflasyon yüksel", "beklenti ustu enflasyon", "risk ishtahi bozul"))
+                "enflasyon yuksel", "enflasyon yüksel", "beklenti ustu enflasyon", "risk ishtahi bozul",
+                "tarife", "gumruk", "gümrük", "yaptirim", "yaptırım"))
         {
             score -= 3m;
         }
 
         // Risk-on
-        if (ContainsAny(t, "faiz indirim", "faiz indirimi", "gevşeme", "gevşeme", "dovish",
+        if (ContainsAny(t, "faiz indirim", "faiz indirimi", "gevşeme", "dovish",
                 "enflasyon dustu", "enflasyon düştü", "beklenti alti", "beklenti altı",
-                "risk ishtahi", "borsa yuksel", "rally"))
+                "risk ishtahi", "borsa yuksel", "rally", "anlasma", "anlaşma", "ateskes", "ateşkes"))
         {
             score += 3m;
+        }
+
+        // Siyaset / lider tonu
+        if (ContainsAny(t, "erdogan", "erdoğan") && ContainsAny(t, "yatirim", "yatırım", "buyume", "büyüme", "reform"))
+        {
+            score += 1.5m;
+        }
+
+        if (ContainsAny(t, "trump") && ContainsAny(t, "tarife", "gumruk", "gümrük", "yaptirim", "threat"))
+        {
+            score -= 2.5m;
+        }
+
+        if (ContainsAny(t, "trump") && ContainsAny(t, "anlasma", "anlaşma", "deal", "ertelendi"))
+        {
+            score += 2m;
         }
 
         // Sabit / nötr karar
@@ -349,7 +382,90 @@ public static class MacroNewsImpactClassifier
             UpcomingEventNote = upcoming
                 ? "Yaklaşan TCMB / Fed / enflasyon açıklaması — volatilite riski yüksek, Al eşiği sıkılaştı."
                 : null,
-            Headlines = top
+            Headlines = top,
+            ScenarioNotes = Array.Empty<string>(),
+            StockImpactNotes = Array.Empty<string>()
+        };
+    }
+
+    public static IReadOnlyList<string> BuildScenarioNotes(
+        IReadOnlyList<MacroNewsItem> items,
+        MacroNewsImpact impact)
+    {
+        var notes = new List<string>();
+        var blob = string.Join(' ', items.Select(i => i.Title));
+        var n = Normalize(blob);
+
+        if (ContainsAny(n, "trump", "tarif", "gumruk", "gümrük", "powell", "fed", "fomc"))
+        {
+            notes.Add(impact.Stance is "RiskOff"
+                ? "Trump/Fed: tarife veya şahin faiz söylemi → risk iştahı düşer; BIST’te ihracatçı / çelik / otomotiv baskı, dolar/TL yukarı."
+                : "Trump/Fed: yumuşak veya anlaşma tonu → risk-on; büyüme hisseleri ve BIST genelinde alım iştahı artabilir.");
+        }
+        else
+        {
+            notes.Add("Trump/Fed: seçilen günde net başlık zayıf · global faiz/tarife sürprizi yine volatilite yaratabilir.");
+        }
+
+        if (ContainsAny(n, "enflasyon", "tufe", "tüfe", "cpi"))
+        {
+            notes.Add(ContainsAny(n, "dustu", "düştü", "beklenti alti", "beklenti altı")
+                ? "Enflasyon: beklenenden düşük → faiz indirim umudu; banka / perakende / konut yanlısı, TL güçlenebilir."
+                : "Enflasyon: yüksek veya sürpriz → TCMB sıkı kalır; faiz hassas hisseler ve büyüme adayları zayıflar.");
+        }
+        else
+        {
+            notes.Add("Enflasyon: günün haberinde net TÜFE yok · açıklama günlerinde BIST genelde temkinli açılır.");
+        }
+
+        if (ContainsAny(n, "erdogan", "erdoğan", "tcmb", "ppk", "merkez"))
+        {
+            notes.Add(ContainsAny(n, "indirim", "gevse", "yatirim", "yatırım", "buyume", "büyüme")
+                ? "Erdoğan/TCMB: büyüme veya indirim tonu → risk-on; banka dışı büyüme, enerji/inşaat desteklenebilir."
+                : "Erdoğan/TCMB: sıkı veya belirsiz ton → temkin; faiz hassas kağıtlar ve TL varlıkları baskı altında kalabilir.");
+        }
+        else
+        {
+            notes.Add("Erdoğan/TCMB: seçilen günde sınırlı başlık · PPK/söylem günlerinde önce endeks, sonra hisse ayrışır.");
+        }
+
+        if (ContainsAny(n, "petrol", "opec", "jeopolitik", "savas", "savaş"))
+        {
+            notes.Add("Petrol/jeopolitik: enerji maliyet↑ → havayolu/üretim maliyet baskısı; petrol rafineri/enerji görece destek.");
+        }
+
+        notes.Add($"Özet bias: {impact.StanceLabel} · skor {impact.ScoreBias:+0.#;-0.#;0} · isabet {impact.HitRateBias:+0.#;-0.#;0} puan (garanti değil).");
+        return notes;
+    }
+
+    public static IReadOnlyList<string> BuildStockImpactNotes(MacroNewsImpact impact)
+    {
+        return impact.Stance switch
+        {
+            "RiskOn" =>
+            [
+                "Olası olumlu etki: banka dışı büyüme, perakende, yazılım, seçici sanayi (Al iştahı↑).",
+                "Temkin: aşırı yükselmiş gün içi kağıtlar — peşinden koşma riski.",
+                "Katılım: XKTUM içinde momentum + isabet filtresi geçenler öncelikli."
+            ],
+            "RiskOff" =>
+            [
+                "Olası olumsuz etki: yüksek beta büyüme, inşaat, thrift olmayan ihracatçılar (Sat/Bekle↑).",
+                "Görece savunma: gıda perakende, seçici kamu/enerji; yine de stop şart.",
+                "Katılım: Güçlü Al eşiği yükselir; gün +%1,8 üstü Al yok kuralı geçerli."
+            ],
+            "Caution" =>
+            [
+                "Olay günü: açılış volatil — sabah ilk 30 dk’da yeni pozisyon riski yüksek.",
+                "Enflasyon/TCMB/Fed öncesi: Bekle ağırlıklı; sonuç sonrası yön netleşir.",
+                "Katılım planı: yalnızca yüksek isabetli az aday."
+            ],
+            _ =>
+            [
+                "Nötr makro: hisse seçimi teknik/isabet odaklı; haber sürprizi yine bozabilir.",
+                "Sektör ayrışması düşük — tek hisse riski öne çıkar.",
+                "Katılım: mevcut Al ≥%60 / Güçlü Al ≥%70 kuralları."
+            ]
         };
     }
 

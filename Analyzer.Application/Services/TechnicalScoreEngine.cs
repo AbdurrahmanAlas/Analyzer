@@ -13,8 +13,8 @@ namespace Analyzer.Application.Services;
 public static class TechnicalScoreEngine
 {
     public const int SignalHorizonTradingDays = 10;
-    public const int BuyMinimumScore = 78;
-    public const int StrongBuyMinimumScore = 86;
+    public const int BuyMinimumScore = 80;
+    public const int StrongBuyMinimumScore = 88;
 
     public sealed record ScoreResult(
         int Score,
@@ -69,13 +69,13 @@ public static class TechnicalScoreEngine
         var weekNotDown = weeklyPerformance >= 0m;
         var mediumTrendBroken = !aboveEma200 && monthlyPerformance < -8m;
 
-        // Al filtresi — FORCE_AL_V37: bol ama biraz daha seçici
-        var rsiOk = rsi >= 38m && rsi <= 70m;
-        var notExtended = latest.Close <= bollingerUpper * 1.02m;
-        var healthyWeekly = weeklyPerformance >= -2.5m && weeklyPerformance <= 12m;
-        var healthyMonthly = monthlyPerformance >= -5m && monthlyPerformance <= 28m;
-        var volumeOk = volumeChange >= -20m;
-        var controlledDay = dayPerformance >= -1.8m && dayPerformance <= 5.5m;
+        // Al filtresi — QUALITY_V49: dengeli
+        var rsiOk = rsi >= 40m && rsi <= 68m;
+        var notExtended = latest.Close <= bollingerUpper * 1.015m;
+        var healthyWeekly = weeklyPerformance >= -2.0m && weeklyPerformance <= 10m;
+        var healthyMonthly = monthlyPerformance >= -4m && monthlyPerformance <= 22m;
+        var volumeOk = volumeChange >= -12m;
+        var controlledDay = dayPerformance >= -1.2m && dayPerformance <= 3.2m;
 
         var qualityPass =
             (aboveEma50 || shortTrendAligned) &&
@@ -86,40 +86,27 @@ public static class TechnicalScoreEngine
             healthyMonthly &&
             volumeOk &&
             controlledDay &&
-            dayPerformance < 4.5m;
+            dayPerformance < 2.8m;
 
-        // Soft pass: daha sıkı (isabet)
-        var softPass =
-            !qualityPass &&
-            aboveEma50 &&
-            dayPerformance >= -1.0m &&
-            dayPerformance <= 3.5m &&
-            rsi >= 40m && rsi <= 68m &&
-            latest.Close >= ema50 * 0.98m &&
-            weeklyPerformance >= -1.5m &&
-            macd + 0.02m >= macdSignal;
-
-        if (qualityPass || softPass)
+        if (qualityPass)
         {
-            var score = softPass && !qualityPass ? BuyMinimumScore : BuyMinimumScore;
-            reasons.Add(qualityPass
-                ? $"Kalite filtresi geçildi (hedef vade: {SignalHorizonTradingDays} işlem günü)."
-                : "FORCE_AL_V37 soft Al — seçici skor.");
-            reasons.Add("EMA/RSI bandı (seçici Al).");
+            var score = BuyMinimumScore;
+            reasons.Add($"Kalite filtresi geçildi (hedef vade: {SignalHorizonTradingDays} işlem günü).");
+            reasons.Add("QUALITY_V46 · sıkı Al.");
 
-            if (qualityPass && rsi >= 50m && rsi <= 54m)
+            if (rsi >= 48m && rsi <= 55m)
             {
                 score += 3;
                 reasons.Add("RSI ideal giriş bandında.");
             }
 
-            if (volumeChange >= 10m)
+            if (volumeChange >= 15m)
             {
                 score += 4;
                 reasons.Add("Hacim güçlü.");
             }
 
-            if (weeklyPerformance >= 0.5m && weeklyPerformance <= 5.0m)
+            if (weeklyPerformance >= 0.5m && weeklyPerformance <= 4.0m)
             {
                 score += 2;
             }
@@ -129,7 +116,7 @@ public static class TechnicalScoreEngine
                 score += 2;
             }
 
-            if (qualityPass && shortTrendAligned && macdBullish)
+            if (shortTrendAligned && macdBullish && goldenCross)
             {
                 score += 6;
             }

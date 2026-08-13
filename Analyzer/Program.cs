@@ -313,13 +313,14 @@ app.MapGet("/katilim-endeksi", context =>
 app.MapGet("/api/dashboard/macro-news", async (
     IMacroNewsImpactService macroNewsImpactService,
     ILoggerFactory loggerFactory,
+    DateTime? asOf,
     CancellationToken cancellationToken) =>
 {
     try
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        cts.CancelAfter(TimeSpan.FromSeconds(8));
-        var news = await macroNewsImpactService.GetImpactAsync(cts.Token);
+        cts.CancelAfter(TimeSpan.FromSeconds(10));
+        var news = await macroNewsImpactService.GetImpactAsync(cts.Token, asOf);
         return Results.Json(news);
     }
     catch (OperationCanceledException)
@@ -330,7 +331,8 @@ app.MapGet("/api/dashboard/macro-news", async (
             StanceLabel = "Zaman aşımı",
             StanceBadge = "bg-warning text-dark",
             Summary = "Haber taraması zaman aşımına uğradı. Tekrar deneyin.",
-            FetchedAt = DateTime.Now
+            FetchedAt = DateTime.Now,
+            AsOfDateText = (asOf ?? DateTime.Today).ToString("dd.MM.yyyy")
         });
     }
     catch (Exception exception)
@@ -354,6 +356,7 @@ app.MapGet("/api/dashboard/live", async (
     bool? onlyParticipationCompliant,
     string? recommendationFilter,
     bool? includeAllStocks,
+    DateTime? asOf,
     CancellationToken cancellationToken) =>
 {
     try
@@ -367,11 +370,19 @@ app.MapGet("/api/dashboard/live", async (
         }
 
         var loadAll = includeAllStocks == true;
-        var (dashboard, fromCache, isPending) = await liveService.GetDashboardAsync(cancellationToken, loadAll);
+        var controlOpts = BistMarketHours.GetControlDateOptions();
+        var session = controlOpts.First(o => o.Kind == "today").Date;
+        var selected = asOf?.Date ?? session;
+        var kind = controlOpts.FirstOrDefault(o => o.Date == selected)?.Kind
+            ?? (selected < session ? "past" : selected > session ? "forward" : "today");
 
-        // SQL asla paneli kilitlemesin (named instance / lock gecikmesi)
+        var (dashboard, fromCache, isPending) = await liveService.GetDashboardAsync(
+            cancellationToken,
+            loadAll,
+            selected);
+
         IReadOnlyList<IntradaySignalChangeDto> todayChanges = Array.Empty<IntradaySignalChangeDto>();
-        if (!isPending)
+        if (!isPending && kind is "today")
         {
             try
             {
@@ -390,7 +401,7 @@ app.MapGet("/api/dashboard/live", async (
                 todayChanges = Array.Empty<IntradaySignalChangeDto>();
             }
         }
-        // Panel açılışında katılım odaklı; tüm liste yüklenirken filtreyi koru
+
         var onlyKatilim = loadAll
             ? (onlyParticipationCompliant ?? false)
             : true;
@@ -401,7 +412,9 @@ app.MapGet("/api/dashboard/live", async (
             onlyKatilim,
             filter,
             todayChanges,
-            BistMarketHours.IsSessionOpen());
+            BistMarketHours.IsSessionOpen(),
+            selectedControlDate: selected,
+            controlKind: kind);
 
         response.AllStocksLoaded = loadAll;
         response.IsPending = isPending;
@@ -437,6 +450,8 @@ app.MapGet("/api/dashboard/live", async (
         });
     }
 });
+
+// eski live endpoint gövdesi kaldırıldı — aşağıda duplicate olmasın
 
 static void EnsureIntradaySqliteSchema(AnalyzerDbContext dbContext)
 {

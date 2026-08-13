@@ -17,11 +17,69 @@
 
     let refreshTimer = null;
     let countdownTimer = null;
+    let pendingPollTimer = null;
     let secondsUntilRefresh = intervalSeconds;
     let isRefreshing = false;
     let hasLoadedOnce = false;
-    /** Önceki anlık fiyatlar — değişince yeşil/kırmızı flash */
-    const previousLivePrices = new Map();
+    let pendingPollAttempts = 0;
+
+    let lastDashboardData = null;
+    /** @type {'today'|'tomorrow'} UI table mode (past/today → today, forward → tomorrow) */
+    let horizonMode = (config.horizonMode === 'today') ? 'today' : 'tomorrow';
+    /** @type {'past'|'today'|'forward'} */
+    let controlKind = 'today';
+    /** yyyy-MM-dd */
+    let selectedAsOf = '';
+
+    function getSelectKind() {
+        const select = document.getElementById('horizonModeSelect');
+        const opt = select && select.selectedOptions && select.selectedOptions[0];
+        return (opt && opt.getAttribute('data-kind')) || controlKind || 'today';
+    }
+
+    function syncHorizonFromControl() {
+        controlKind = getSelectKind();
+        horizonMode = controlKind === 'forward' ? 'tomorrow' : 'today';
+        const select = document.getElementById('horizonModeSelect');
+        if (select && select.value) {
+            selectedAsOf = select.value;
+        }
+    }
+
+    function isPastControl() {
+        return controlKind === 'past' || !!(lastDashboardData && lastDashboardData.showPredictionOutcome);
+    }
+
+    function outcomeRowClass(code) {
+        if (code === 'hit') return 'outcome-hit';
+        if (code === 'miss') return 'outcome-miss';
+        return '';
+    }
+
+    function outcomeBadgeHtml(code, text) {
+        const t = text || (code === 'hit' ? 'Tuttu' : code === 'miss' ? 'Tutmadı' : '—');
+        if (code === 'hit') {
+            return `<span class="outcome-pill hit">${escapeHtml(t)}</span>`;
+        }
+        if (code === 'miss') {
+            return `<span class="outcome-pill miss">${escapeHtml(t)}</span>`;
+        }
+        return `<span class="outcome-pill na">${escapeHtml(t)}</span>`;
+    }
+
+    function resetMacroNewsUi() {
+        const gate = document.getElementById('macroNewsLazyGate');
+        const content = document.getElementById('macroNewsContent');
+        const btn = document.getElementById('loadMacroNewsBtn');
+        const status = document.getElementById('loadMacroNewsStatus');
+        if (gate) gate.classList.remove('d-none');
+        if (content) content.classList.add('d-none');
+        if (btn) btn.disabled = false;
+        if (status) {
+            status.classList.add('d-none');
+            status.textContent = '';
+        }
+    }
 
     function formatDateTime(value) {
         const date = new Date(value);
@@ -50,12 +108,19 @@
         });
     }
 
-    function buildApiUrl() {
+    function buildApiUrl(includeAllStocks) {
         const params = new URLSearchParams();
-        params.set('onlyParticipationCompliant', String(!!config.onlyParticipationCompliant));
+        // İlk açılış: sadece katılım (hızlı). Tüm liste ayrı.
+        params.set('onlyParticipationCompliant', includeAllStocks ? String(!!config.onlyParticipationCompliant) : 'true');
+        params.set('includeAllStocks', includeAllStocks ? 'true' : 'false');
 
         if (config.recommendationFilter) {
             params.set('recommendationFilter', config.recommendationFilter);
+        }
+
+        const asOf = selectedAsOf || (document.getElementById('horizonModeSelect') || {}).value;
+        if (asOf) {
+            params.set('asOf', asOf);
         }
 
         return `/api/dashboard/live?${params.toString()}`;
@@ -108,7 +173,16 @@
         const statCompliant = document.getElementById('statCompliantCount');
 
         if (statTotal) statTotal.textContent = data.totalCount;
-        if (statBuy) statBuy.textContent = data.strongBuyOrBuyCount;
+        if (statBuy) {
+            if (horizonMode === 'today') {
+                statBuy.textContent = String((data.sameDayBuyCandidates || []).length);
+            } else {
+                const planBuys = (data.dailyTradePlan && data.dailyTradePlan.buys) || [];
+                const opp = (data.dailyTradePlan && data.dailyTradePlan.opportunityBuys) || [];
+                const n = planBuys.length + opp.length;
+                statBuy.textContent = String(n > 0 ? n : (data.strongBuyOrBuyCount ?? 0));
+            }
+        }
         if (statAvg) statAvg.textContent = formatNumber(data.averageScore, 0);
         if (statCompliant) statCompliant.textContent = data.compliantCount;
     }
@@ -203,15 +277,126 @@
             </div>`).join('');
     }
 
-    function renderTable(stocks) {
+    function escapeHtml(s) {
+        return String(s ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    function buildWhyPopup(stock) {
+        const lines = Array.isArray(stock.signalWhyLines)
+            ? stock.signalWhyLines
+            : (Array.isArray(stock.whyLines) ? stock.whyLines : []);
+        if (lines.length === 0) {
+            const fallback = [
+                stock.sameDaySummary,
+                stock.tomorrowSummary,
+                stock.recommendationText ? `10g: ${stock.recommendationText}` : ''
+            ].filter(Boolean);
+            if (fallback.length === 0) {
+                return '<div class="why-empty">Bu hisse için detaylı gerekçe yok.</div>'
+                    + '<div class="why-risk">Garanti yok · yanlış olabilir · zararı göze almadan alma.</div>';
+            }
+            return `<ul class="why-list">${fallback.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>`
+                + '<div class="why-risk">Garanti yok · yanlış olabilir · zararı göze almadan alma.</div>';
+        }
+        const hasRisk = lines.some((l) => String(l).includes('Garanti yok'));
+        return `<ul class="why-list">${lines.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>`
+            + (hasRisk ? '' : '<div class="why-risk">Garanti yok · yanlış olabilir · zararı göze almadan alma.</div>');
+    }
+
+    function buildWhyFromLines(lines, extra) {
+        const list = Array.isArray(lines) ? lines.filter(Boolean) : [];
+        if (extra) list.push(extra);
+        if (list.length === 0) {
+            return '<div class="why-empty">Gerekçe yok.</div>'
+                + '<div class="why-risk">Garanti yok · yanlış olabilir.</div>';
+        }
+        const hasRisk = list.some((l) => String(l).includes('Garanti yok'));
+        return `<ul class="why-list">${list.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>`
+            + (hasRisk ? '' : '<div class="why-risk">Garanti yok · yanlış olabilir · zararı göze almadan alma.</div>');
+    }
+
+    /** Güçlü Al / Al / Sat rozeti — üzerine gelince neden baloncuğu */
+    function signalWhyBadge(badgeClass, label, title, whyBodyHtml) {
+        return `<button type="button" class="why-eye-btn signal-why-btn" aria-label="${escapeHtml(label)} — neden?">
+            <span class="badge signal-badge ${badgeClass || 'bg-secondary'}">${escapeHtml(label || 'Bekle')}</span>
+            <span class="why-popup" role="tooltip">
+                <span class="why-popup-title">${escapeHtml(title)}</span>
+                ${whyBodyHtml}
+            </span>
+        </button>`;
+    }
+
+    function wireWhyPopups(root) {
+        if (!root) return;
+        root.querySelectorAll('.why-eye-btn').forEach((btn) => {
+            if (btn.dataset.whyWired === '1') return;
+            btn.dataset.whyWired = '1';
+            const popup = btn.querySelector('.why-popup');
+            if (!popup) return;
+
+            const place = () => {
+                popup.classList.add('is-fixed-open');
+                const r = btn.getBoundingClientRect();
+                const w = Math.min(360, window.innerWidth - 16);
+                popup.style.width = w + 'px';
+                let left = r.left + (r.width / 2) - (w / 2);
+                if (left < 8) left = 8;
+                if (left + w > window.innerWidth - 8) left = window.innerWidth - w - 8;
+                let top = r.top - 8;
+                popup.style.left = left + 'px';
+                popup.style.top = '0px';
+                const h = popup.offsetHeight || 140;
+                top = r.top - h - 10;
+                if (top < 8) top = r.bottom + 10;
+                popup.style.top = top + 'px';
+                popup.style.bottom = 'auto';
+                popup.style.right = 'auto';
+            };
+
+            const hide = () => {
+                popup.classList.remove('is-fixed-open');
+                popup.style.left = '';
+                popup.style.top = '';
+                popup.style.width = '';
+            };
+
+            btn.addEventListener('mouseenter', place);
+            btn.addEventListener('mouseleave', hide);
+            btn.addEventListener('focus', place);
+            btn.addEventListener('blur', hide);
+            btn.addEventListener('click', (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (popup.classList.contains('is-fixed-open')) hide();
+                else place();
+            });
+        });
+    }
+
+    function renderTable(stocks, showTodayColumn) {
         if (!stocksTableBody || !Array.isArray(stocks)) {
             return;
         }
 
-        if (stocks.length === 0) {
+        const showToday = horizonMode === 'today' || !!showTodayColumn;
+        document.querySelectorAll('.col-bugun').forEach((el) => {
+            el.classList.toggle('d-none', horizonMode !== 'today');
+        });
+        document.querySelectorAll('.col-yarin').forEach((el) => {
+            el.classList.toggle('d-none', horizonMode !== 'tomorrow');
+        });
+
+        const colSpan = 10;
+        const filtered = filterStocksForMode(stocks);
+
+        if (filtered.length === 0) {
             stocksTableBody.innerHTML = `
                 <tr>
-                    <td colspan="15" class="text-center text-muted py-4">
+                    <td colspan="${colSpan}" class="text-center text-muted py-4">
                         Seçili filtrelere uyan hisse bulunamadı.
                     </td>
                 </tr>`;
@@ -228,77 +413,93 @@
         const rank = {
             StrongBuy: 0,
             Buy: 1,
-            Hold: 2,
-            Sell: 3,
+            Sell: 2,
+            Hold: 3,
             StrongSell: 4
         };
 
-        const ordered = [...stocks].sort((a, b) => {
-            const ra = rank[a.sameDayRecommendation] ?? 2;
-            const rb = rank[b.sameDayRecommendation] ?? 2;
+        const ordered = [...filtered].sort((a, b) => {
+            const key = horizonMode === 'today' ? 'sameDayRecommendation' : 'tomorrowRecommendation';
+            const ra = rank[a[key]] ?? 3;
+            const rb = rank[b[key]] ?? 3;
             if (ra !== rb) return ra - rb;
-            const r10a = rank[a.recommendation] ?? 2;
-            const r10b = rank[b.recommendation] ?? 2;
-            if (r10a !== r10b) return r10a - r10b;
             return (b.score ?? 0) - (a.score ?? 0);
         });
 
         stocksTableBody.innerHTML = ordered.map((stock) => {
-            const prevClose = previousLivePrices.get(stock.symbol);
-            let flashClass = '';
-            if (prevClose != null && Number.isFinite(prevClose) && prevClose !== stock.close) {
-                flashClass = stock.close > prevClose ? 'flash-up' : 'flash-down';
-            }
-            previousLivePrices.set(stock.symbol, stock.close);
-
             const dayPct = stock.sessionDayChangePercent;
             const dayPctClass = dayPct == null ? 'text-muted'
                 : dayPct > 0 ? 'text-success'
                 : dayPct < 0 ? 'text-danger' : 'text-muted';
 
+            const showOutcome = isPastControl();
+            const rowOutcome = showOutcome ? outcomeRowClass(stock.predictionOutcome) : '';
+
+            const todayCell = horizonMode === 'today' ? `
+                <td class="text-center signal-col col-bugun">
+                    ${signalWhyBadge(
+                        stock.sameDayRecommendationBadge || 'bg-secondary',
+                        stock.sameDayRecommendationText || 'Bekle',
+                        `${stock.symbol} · bugün neden ${stock.sameDayRecommendationText || 'Bekle'}?`,
+                        buildWhyPopup(stock))}
+                    ${showOutcome ? `<div class="mt-1">${outcomeBadgeHtml(stock.predictionOutcome, stock.predictionOutcomeText)}</div>` : ''}
+                </td>` : '';
+
+            const tomorrowCell = horizonMode === 'tomorrow' ? `
+                <td class="text-center signal-col col-yarin">
+                    ${signalWhyBadge(
+                        stock.tomorrowRecommendationBadge || 'bg-secondary',
+                        stock.tomorrowRecommendationText || 'Bekle',
+                        `${stock.symbol} · yarın neden ${stock.tomorrowRecommendationText || 'Bekle'}?`,
+                        buildWhyFromLines(stock.signalWhyLines, stock.tomorrowSummary))}
+                </td>` : '';
+
             return `
-            <tr data-symbol="${stock.symbol}">
+            <tr data-symbol="${stock.symbol}" class="${rowOutcome}">
                 <td>
-                    <a class="fw-semibold text-decoration-none" href="/Stocks/Details/${stock.symbol}">${stock.symbol}</a>
-                    <div class="stock-name">${stock.name}</div>
+                    <a class="fw-semibold text-decoration-none" href="/Stocks/Details/${stock.symbol}">${escapeHtml(stock.symbol)}</a>
+                    <div class="stock-name">${escapeHtml(stock.name)}</div>
+                    ${showOutcome && horizonMode !== 'today' ? `<div class="mt-1">${outcomeBadgeHtml(stock.predictionOutcome, stock.predictionOutcomeText)}</div>` : ''}
                 </td>
-                <td><span class="text-nowrap">${stock.sector}</span></td>
-                <td class="text-end text-nowrap num">${stock.analysisDateText || ''}</td>
-                <td class="text-end text-nowrap num">${formatNumber(stock.open, 2)}</td>
-                <td class="text-end text-nowrap num">${formatNumber(stock.high, 2)}</td>
-                <td class="text-end text-nowrap num">${formatNumber(stock.low, 2)}</td>
-                <td class="text-end text-nowrap fw-semibold num">${formatNumber(stock.close, 2)}</td>
+                <td><span class="text-nowrap">${escapeHtml(stock.sector)}</span></td>
+                <td class="text-end text-nowrap num fw-semibold">${formatNumber(stock.close, 2)}</td>
+                <td class="text-end text-nowrap num ${dayPctClass}">
+                    ${dayPct == null ? '—' : ((dayPct > 0 ? '+' : '') + formatNumber(dayPct, 2) + '%')}
+                </td>
                 <td>
-                    ${stock.intradayMomentumLabel
-                        ? `<span class="badge ${(stock.sessionDayChangePercent ?? 0) >= 0 ? 'bg-success' : 'bg-danger'}">${stock.intradayMomentumLabel}</span>
-                           ${stock.sessionDayChangePercent != null ? `<div class="text-muted small">${formatNumber(stock.sessionDayChangePercent, 2)}%</div>` : ''}`
-                        : '<span class="text-muted small">—</span>'}
-                </td>
-                <td class="text-end text-nowrap num">
-                    <span class="live-price fw-bold ${flashClass}">${formatNumber(stock.close, 2)}</span>
-                    ${dayPct != null
-                        ? `<div class="small ${dayPctClass}">${dayPct > 0 ? '+' : ''}${formatNumber(dayPct, 2)}%</div>`
-                        : ''}
-                </td>
-                <td class="text-end text-nowrap num">${formatNumber(stock.monthlyPerformancePercent, 1)}%</td>
-                <td>
-                    <span class="badge ${stock.complianceBadge}">${stock.complianceText}</span>
+                    <span class="badge ${stock.complianceBadge}">${escapeHtml(stock.complianceText)}</span>
                 </td>
                 <td class="text-end fw-bold">${stock.score}</td>
-                <td class="text-center signal-col col-bugun" title="${stock.sameDaySummary || ''}">
-                    <span class="badge signal-badge ${stock.sameDayRecommendationBadge || 'bg-secondary'}">${stock.sameDayRecommendationText || 'Bekle'}</span>
-                    <div class="text-muted small">günlük</div>
+                ${todayCell}
+                ${tomorrowCell}
+                <td class="text-center signal-col">
+                    ${signalWhyBadge(
+                        stock.shortHorizonRecommendationBadge || 'bg-secondary',
+                        stock.shortHorizonRecommendationText || 'Bekle',
+                        `${stock.symbol} · 2g neden?`,
+                        buildWhyFromLines(stock.signalWhyLines, `2g skor ${stock.shortHorizonScore ?? '—'}`))}
                 </td>
                 <td class="text-center signal-col">
-                    <span class="badge signal-badge ${stock.shortHorizonRecommendationBadge || 'bg-secondary'}">${stock.shortHorizonRecommendationText || 'Bekle'}</span>
-                    <div class="text-muted small">2g · ${stock.shortHorizonScore ?? '-'}</div>
+                    ${signalWhyBadge(
+                        stock.recommendationBadge,
+                        stock.recommendationText,
+                        `${stock.symbol} · 10g neden?`,
+                        buildWhyFromLines(stock.signalWhyLines, `10g skor ${stock.score ?? '—'}`))}
                 </td>
-                <td class="text-center signal-col">
-                    <span class="badge signal-badge ${stock.recommendationBadge}">${stock.recommendationText}</span>
-                    <div class="text-muted small">10g</div>
+                <td class="text-center col-why">
+                    <button type="button" class="why-eye-btn" aria-label="Neden bu sinyal?">
+                        <svg class="why-eye-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                            <path fill="currentColor" d="M12 5c-5 0-9.3 3.1-11 7 1.7 3.9 6 7 11 7s9.3-3.1 11-7c-1.7-3.9-6-7-11-7zm0 12a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-2.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/>
+                        </svg>
+                        <span class="why-popup" role="tooltip">
+                            <span class="why-popup-title">${escapeHtml(stock.symbol)} — neden?</span>
+                            ${buildWhyPopup(stock)}
+                        </span>
+                    </button>
                 </td>
             </tr>`;
         }).join('');
+        wireWhyPopups(stocksTableBody);
     }
 
     function renderTodaySignalChanges(changes) {
@@ -470,38 +671,41 @@
         });
     }
 
-    function renderSameDayBuys(data) {
-        const container = document.getElementById('sameDayBuyTable');
+    function renderTodayPlan(data) {
+        const container = document.getElementById('todayPlanTable');
         if (!container) {
             return;
         }
 
-        const badge = document.getElementById('sameDayBuyDateBadge');
-        if (badge && data.sameDayColumnLabel) {
-            const year = new Date(data.marketDataDate || Date.now()).getFullYear();
-            const label = data.sameDayColumnLabel.includes('.')
-                ? `${data.sameDayColumnLabel}.${year}`
-                : data.sameDayColumnLabel;
-            badge.textContent = label;
+        const note = document.getElementById('todayPlanNote');
+        if (note) {
+            note.textContent = data.sameDayBuyNote
+                || 'Bugün alayım mı, satayım mı? Aynı gün işlem; geceye taşıma. Garanti değil.';
         }
 
-        const note = document.getElementById('sameDayBuyNote');
-        if (note && data.sameDayBuyNote) {
-            note.textContent = data.sameDayBuyNote;
+        const badge = document.getElementById('todayPlanBadge');
+        if (badge) {
+            badge.textContent = 'Bugün Al / Sat';
+            badge.className = 'badge bg-success';
         }
 
-        const rows = Array.isArray(data.sameDayBuyCandidates) ? data.sameDayBuyCandidates : [];
+        let rows = Array.isArray(data.sameDayBuyCandidates) ? data.sameDayBuyCandidates : [];
+        const signalFilter = config.recommendationFilter;
+        if (signalFilter) {
+            rows = rows.filter((r) => r.sameDayRecommendation === signalFilter);
+        }
+
         if (rows.length === 0) {
             container.innerHTML = `
-                <div class="alert alert-light mb-0">
-                    Şu an katılım uygun günlük Al adayı yok. Sarı sütunda Al çıkınca burada görünür.
+                <div class="alert alert-warning mb-0 border-0">
+                    Bugün için katılım Al / Sat adayı yok.
                 </div>`;
             return;
         }
 
         container.innerHTML = `
             <div class="table-responsive">
-                <table class="table table-sm align-middle mb-0">
+                <table class="table table-sm align-middle mb-0 katilim-plan-table">
                     <thead>
                         <tr>
                             <th>Hisse</th>
@@ -509,7 +713,7 @@
                             <th class="text-end">Anlık</th>
                             <th class="text-end">Gün %</th>
                             <th class="text-center">Bugün</th>
-                            <th>Özet</th>
+                            <th class="text-center">Neden</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -518,24 +722,157 @@
                             const dayClass = dayPct == null ? 'text-muted'
                                 : dayPct > 0 ? 'text-success'
                                 : dayPct < 0 ? 'text-danger' : 'text-muted';
+                            const sig = row.sameDayRecommendationText || 'Bekle';
+                            const sigBadge = row.sameDayRecommendationBadge
+                                || (sig === 'Güçlü Al' ? 'bg-success'
+                                    : sig === 'Al' ? 'bg-primary'
+                                    : sig === 'Güçlü Sat' ? 'bg-danger'
+                                    : sig === 'Sat' ? 'bg-warning text-dark'
+                                    : 'bg-secondary');
+                            const tone = sig === 'Güçlü Al' ? 'tone-strong'
+                                : sig === 'Al' ? 'tone-al'
+                                : (sig === 'Sat' || sig === 'Güçlü Sat') ? 'tone-down'
+                                : 'tone-neutral';
                             return `
-                            <tr>
+                            <tr class="${tone}">
                                 <td>
-                                    <a class="fw-semibold text-decoration-none" href="/Stocks/Details/${row.symbol}">${row.symbol}</a>
-                                    <div class="text-muted small">${row.name || ''}</div>
+                                    <a class="fw-semibold text-decoration-none" href="/Stocks/Details/${row.symbol}">${escapeHtml(row.symbol)}</a>
+                                    <div class="text-muted small">${escapeHtml(row.name || '')}</div>
                                 </td>
-                                <td>${row.sector || ''}</td>
+                                <td>${escapeHtml(row.sector || '')}</td>
                                 <td class="text-end fw-semibold">${formatNumber(row.close, 2)}</td>
                                 <td class="text-end ${dayClass}">${dayPct == null ? '—' : ((dayPct > 0 ? '+' : '') + formatNumber(dayPct, 2) + '%')}</td>
                                 <td class="text-center">
-                                    <span class="badge signal-badge ${row.sameDayRecommendationBadge || 'bg-success'}">${row.sameDayRecommendationText || 'Al'}</span>
+                                    ${signalWhyBadge(sigBadge, sig, `${row.symbol} · bugün neden ${sig}?`, buildWhyPopup(row))}
                                 </td>
-                                <td class="small text-muted">${row.sameDaySummary || ''}</td>
+                                <td class="text-center col-why">
+                                    <button type="button" class="why-eye-btn" aria-label="Neden?">
+                                        <svg class="why-eye-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                                            <path fill="currentColor" d="M12 5c-5 0-9.3 3.1-11 7 1.7 3.9 6 7 11 7s9.3-3.1 11-7c-1.7-3.9-6-7-11-7zm0 12a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-2.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/>
+                                        </svg>
+                                        <span class="why-popup" role="tooltip">
+                                            <span class="why-popup-title">${escapeHtml(row.symbol)} — bugün</span>
+                                            ${buildWhyPopup(row)}
+                                        </span>
+                                    </button>
+                                </td>
                             </tr>`;
                         }).join('')}
                     </tbody>
                 </table>
-            </div>`;
+            </div>
+            <p class="small text-muted mt-2 mb-0">Güçlü Al / Al = bugün almayı düşün. Sat / Güçlü Sat = bugün çık. Garanti yok.</p>`;
+        wireWhyPopups(container);
+    }
+
+    function applyHorizonMode(data) {
+        const select = document.getElementById('horizonModeSelect');
+        if (data && data.selectedControlDate && select) {
+            const match = [...select.options].find((o) => o.value === data.selectedControlDate);
+            if (match && select.value !== data.selectedControlDate) {
+                select.value = data.selectedControlDate;
+            }
+            if (data.selectedControlKind) {
+                controlKind = data.selectedControlKind;
+            }
+            selectedAsOf = data.selectedControlDate;
+            syncHorizonFromControl();
+        } else if (select && selectedAsOf && select.value !== selectedAsOf) {
+            select.value = selectedAsOf;
+        }
+
+        const hint = document.getElementById('horizonModeHint');
+        if (hint) {
+            if (controlKind === 'past') {
+                hint.textContent = 'Geçmiş gün · tuttu=yeşil satır, tutmadı=kırmızı. Ertesi kapanışa göre.';
+            } else if (controlKind === 'forward') {
+                hint.textContent = 'İleri gün · yarın / +2 plan görünümü. Garanti yok.';
+            } else {
+                hint.textContent = data && data.isSessionOpen
+                    ? 'Bugün · aynı gün Al/Sat. Makro haber seçilen güne göre.'
+                    : 'Bugün (seans günü) · aynı gün Al/Sat. Makro haber seçilen güne göre.';
+            }
+        }
+
+        document.querySelectorAll('.mode-today').forEach((el) => {
+            el.classList.toggle('d-none', horizonMode !== 'today');
+        });
+        document.querySelectorAll('.mode-tomorrow').forEach((el) => {
+            el.classList.toggle('d-none', horizonMode !== 'tomorrow');
+        });
+
+        const dateLabel = selectedAsOf
+            ? selectedAsOf.split('-').reverse().join('.')
+            : '';
+
+        const hero = document.getElementById('panelHeroSub');
+        if (hero) {
+            if (controlKind === 'past') {
+                hero.textContent = `${dateLabel} geçmiş · tuttu / tutmadı`;
+            } else if (horizonMode === 'today') {
+                hero.textContent = 'Bugün kontrol · aynı gün Al / Sat · isabet';
+            } else {
+                hero.textContent = 'Yarın kontrol · katılım planı · tahmini % · isabet';
+            }
+        }
+
+        const boardTitle = document.getElementById('participationBoardTitle');
+        if (boardTitle) {
+            if (controlKind === 'past') {
+                boardTitle.textContent = `Katılım panosu (${dateLabel})`;
+            } else {
+                boardTitle.textContent = horizonMode === 'today'
+                    ? 'Katılım panosu (bugün)'
+                    : 'Katılım panosu (yarın bakış)';
+            }
+        }
+
+        const boardNote = document.getElementById('participationBoardNote');
+        if (boardNote) {
+            if (controlKind === 'past') {
+                boardNote.textContent = 'O günkü sinyal + ertesi gün tuttu/tutmadı. Yeşil=tuttu, kırmızı=tutmadı.';
+            } else {
+                boardNote.textContent = horizonMode === 'today'
+                    ? 'Bugün Al / Sat özeti. Güçlü Al yeşil. Peşinden koşma.'
+                    : 'Yarın planı / fırsat. Alış-Satış saati yoksa alma.';
+            }
+        }
+
+        const stocksTitle = document.getElementById('allStocksTitle');
+        if (stocksTitle) {
+            if (controlKind === 'past') {
+                stocksTitle.textContent = `Tüm hisseler · ${dateLabel}`;
+            } else {
+                stocksTitle.textContent = horizonMode === 'today' ? 'Tüm hisseler · bugün' : 'Tüm hisseler · yarın';
+            }
+        }
+
+        const stocksHint = document.getElementById('allStocksModeHint');
+        if (stocksHint) {
+            stocksHint.textContent = controlKind === 'past'
+                ? 'Geçmiş sinyal · tuttu/tutmadı renkli'
+                : (horizonMode === 'today' ? 'Bugün sinyaline göre sıralı' : 'Yarın sinyaline göre sıralı');
+        }
+
+        const buyLabel = document.getElementById('statBuyLabel');
+        if (buyLabel) {
+            buyLabel.textContent = horizonMode === 'today' ? 'Bugün Al' : 'Yarın Al';
+        }
+    }
+
+    function filterStocksForMode(stocks, data) {
+        let list = Array.isArray(stocks) ? [...stocks] : [];
+        const signalFilter = config.recommendationFilter;
+        if (signalFilter) {
+            list = list.filter((s) => {
+                if (horizonMode === 'today') {
+                    return s.sameDayRecommendation === signalFilter;
+                }
+                return s.tomorrowRecommendation === signalFilter
+                    || s.recommendation === signalFilter;
+            });
+        }
+        return list;
     }
 
     function morningStorageKey(tradeDate) {
@@ -659,6 +996,89 @@
         });
     }
 
+    function renderMacroNews(news) {
+        const gate = document.getElementById('macroNewsLazyGate');
+        const content = document.getElementById('macroNewsContent');
+        const badge = document.getElementById('macroNewsStanceBadge');
+        const summary = document.getElementById('macroNewsSummary');
+        const upcoming = document.getElementById('macroNewsUpcoming');
+        const bias = document.getElementById('macroNewsBias');
+        const scenarios = document.getElementById('macroNewsScenarios');
+        const stockImpacts = document.getElementById('macroNewsStockImpacts');
+        const list = document.getElementById('macroNewsHeadlines');
+        if (!badge || !summary || !list) {
+            return;
+        }
+
+        if (!news) {
+            summary.textContent = 'Makro haber verisi yok.';
+            list.innerHTML = '';
+            return;
+        }
+
+        if (gate) gate.classList.add('d-none');
+        if (content) content.classList.remove('d-none');
+
+        badge.className = 'badge ' + (news.stanceBadge || 'bg-secondary');
+        badge.textContent = news.stanceLabel || news.stance || 'Nötr';
+        const asOfLabel = news.asOfDateText ? ` (${news.asOfDateText})` : '';
+        summary.textContent = (news.summary || '') + asOfLabel;
+
+        if (upcoming) {
+            if (news.hasUpcomingEvent && news.upcomingEventNote) {
+                upcoming.classList.remove('d-none');
+                upcoming.className = 'small mb-2 text-warning-emphasis';
+                upcoming.textContent = news.upcomingEventNote;
+            } else {
+                upcoming.classList.add('d-none');
+                upcoming.textContent = '';
+            }
+        }
+
+        if (bias) {
+            const sb = news.scoreBias ?? 0;
+            const hb = news.hitRateBias ?? 0;
+            const gb = news.expectedGainBiasPercent ?? 0;
+            bias.textContent =
+                `Oran bias · skor ${sb >= 0 ? '+' : ''}${sb} · isabet ${hb >= 0 ? '+' : ''}${hb} puan · tahmini % ${gb >= 0 ? '+' : ''}${gb}`;
+        }
+
+        if (scenarios) {
+            const notes = Array.isArray(news.scenarioNotes) ? news.scenarioNotes : [];
+            scenarios.innerHTML = notes.length
+                ? `<div class="macro-scenario-box"><div class="macro-scenario-title">Senaryo (Trump / enflasyon / Erdoğan)</div><ul class="mb-0">${notes.map((n) => `<li>${escapeHtml(n)}</li>`).join('')}</ul></div>`
+                : '';
+        }
+
+        if (stockImpacts) {
+            const notes = Array.isArray(news.stockImpactNotes) ? news.stockImpactNotes : [];
+            stockImpacts.innerHTML = notes.length
+                ? `<div class="macro-impact-box"><div class="macro-scenario-title">Hisselere olası etki</div><ul class="mb-0">${notes.map((n) => `<li>${escapeHtml(n)}</li>`).join('')}</ul></div>`
+                : '';
+        }
+
+        const headlines = Array.isArray(news.headlines) ? news.headlines : [];
+        if (headlines.length === 0) {
+            list.innerHTML = '<li class="text-muted">Başlık bulunamadı.</li>';
+            return;
+        }
+
+        list.innerHTML = headlines.map((h) => {
+            const title = (h.title || '').replace(/</g, '&lt;');
+            const cat = h.category || '';
+            const sent = h.sentimentLabel || '';
+            const href = h.url ? `href="${h.url}" target="_blank" rel="noopener noreferrer"` : '';
+            const tag = href
+                ? `<a class="macro-news-title" ${href}>${title}</a>`
+                : `<span class="macro-news-title">${title}</span>`;
+            return `<li>
+                <span class="badge bg-light text-dark border">${cat}</span>
+                <span class="badge ${sent === 'Olumlu' ? 'bg-success' : sent === 'Olumsuz' ? 'bg-danger' : 'bg-secondary'}">${sent}</span>
+                ${tag}
+            </li>`;
+        }).join('');
+    }
+
     function renderDailyTradePlan(data) {
         const plan = data.dailyTradePlan;
         if (!plan) {
@@ -752,6 +1172,72 @@
             </p>`;
     }
 
+    function renderOpportunityPlan(data) {
+        const plan = data.dailyTradePlan;
+        const container = document.getElementById('opportunityPlanTable');
+        const summaryEl = document.getElementById('opportunityPlanSummary');
+        if (!container) {
+            return;
+        }
+
+        if (summaryEl) {
+            summaryEl.textContent = (plan && plan.opportunitySummary)
+                || data.opportunityNote
+                || 'Fırsat modu: gevşek kurulum, daha çok aday.';
+        }
+
+        const rows = plan && Array.isArray(plan.opportunityBuys) ? plan.opportunityBuys : [];
+        if (rows.length === 0) {
+            container.innerHTML = `
+                <div class="alert alert-light mb-0 border-0">
+                    Fırsat modunda da katılım Al adayı yok.
+                </div>`;
+            return;
+        }
+
+        container.innerHTML = `
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0 opportunity-plan-table">
+                    <thead>
+                        <tr>
+                            <th>Hisse</th>
+                            <th>Kaynak</th>
+                            <th class="text-end">Fiyat</th>
+                            <th class="text-center">Sinyal</th>
+                            <th class="text-center">Tahmini / isabet</th>
+                            <th class="text-center">Alış</th>
+                            <th class="text-center">Satış</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${rows.map((row) => `
+                            <tr class="${row.toneClass || (row.strong ? 'tone-strong' : 'tone-al')}" title="${(row.summary || '').replace(/"/g, '&quot;')}">
+                                <td>
+                                    <a class="text-decoration-none fw-bold" href="/Stocks/Details/${row.symbol}">${row.symbol}</a>
+                                    <div class="small text-muted">${row.name || ''}</div>
+                                </td>
+                                <td class="small text-secondary">${row.source || 'Fırsat modu'}</td>
+                                <td class="text-end fw-bold">${formatNumber(row.close, 2)}</td>
+                                <td class="text-center">
+                                    <span class="badge ${row.signalBadge || 'bg-primary'}">${row.signalText || 'Al'}</span>
+                                </td>
+                                <td class="text-center">
+                                    <span class="katilim-metrics">
+                                        <span class="katilim-gain">${row.expectedGainText || '—'}</span>
+                                        <span class="katilim-hit">isabet ${row.hitRateText || '—'}</span>
+                                    </span>
+                                </td>
+                                <td class="text-center"><span class="katilim-time buy">${row.buyAt || '10:15'}</span></td>
+                                <td class="text-center"><span class="katilim-time sell">${row.sellAt || '—'}</span></td>
+                            </tr>`).join('')}
+                    </tbody>
+                </table>
+            </div>
+            <p class="small mt-2 mb-0 text-muted">
+                Fırsat = sıkı plandan ayrı. Yanlış Al riski daha yüksek. Satış saatinde çık. Garanti kâr yok.
+            </p>`;
+    }
+
     function renderParticipationBoard(data) {
         const container = document.getElementById('participationBoardTable');
         if (!container) {
@@ -765,6 +1251,41 @@
             return;
         }
 
+        const isToday = horizonMode === 'today';
+        const showOutcome = isPastControl() || !!data.showPredictionOutcome;
+        const signalOf = (row) => {
+            if (isToday) {
+                return {
+                    text: row.sameDayText || 'Bekle',
+                    badge: row.sameDayBadge || 'bg-secondary'
+                };
+            }
+            const text = row.planSignalText || row.sameDayText || 'Bekle';
+            const badge = row.planSignalBadge || row.sameDayBadge || 'bg-secondary';
+            return { text, badge };
+        };
+
+        const signalRank = (text) => {
+            const t = (text || '').toLowerCase();
+            if (t.includes('güçlü al') || t.includes('guclu al')) return 0;
+            if (t.includes('güçlü sat') || t.includes('guclu sat')) return 4;
+            if (t.includes('al') && !t.includes('al değil') && !t.includes('al degil')) return 1;
+            if (t.includes('sat')) return 2;
+            return 3;
+        };
+
+        const orderedRows = [...rows].sort((a, b) => {
+            if (showOutcome) {
+                const oa = a.predictionOutcome === 'hit' ? 0 : a.predictionOutcome === 'miss' ? 1 : 2;
+                const ob = b.predictionOutcome === 'hit' ? 0 : b.predictionOutcome === 'miss' ? 1 : 2;
+                if (oa !== ob) return oa - ob;
+            }
+            const ra = signalRank(signalOf(a).text);
+            const rb = signalRank(signalOf(b).text);
+            if (ra !== rb) return ra - rb;
+            return (b.sessionDayChangePercent ?? -999) - (a.sessionDayChangePercent ?? -999);
+        });
+
         container.innerHTML = `
             <div class="table-responsive">
                 <table class="table table-sm align-middle mb-0 katilim-board-table">
@@ -774,27 +1295,54 @@
                             <th>Sektör</th>
                             <th class="text-end">Anlık</th>
                             <th class="text-end">Gün %</th>
-                            <th class="text-center">Sinyal</th>
-                            <th class="text-center">Tahmini / isabet</th>
-                            <th class="text-center">Alış</th>
-                            <th class="text-center">Satış</th>
+                            <th class="text-center">${isToday ? 'Bugün' : 'Sinyal'}</th>
+                            <th class="text-center">${showOutcome ? 'Tahmin sonucu' : 'Tahmini / isabet'}</th>
+                            <th class="text-center">${isToday ? 'Not' : 'Alış'}</th>
+                            <th class="text-center">${isToday ? '—' : 'Satış'}</th>
                         </tr>
                     </thead>
                     <tbody>
-                        ${rows.map((row) => {
+                        ${orderedRows.map((row) => {
                             const ch = row.sessionDayChangePercent;
                             const chText = ch == null ? '—' : ((ch > 0 ? '+' : '') + formatNumber(ch, 2) + '%');
                             const chClass = ch == null ? '' : (ch > 0 ? 'text-success' : ch < 0 ? 'text-danger' : '');
-                            const buyAt = row.inDailyPlan ? (row.planBuyAt || '10:15') : '—';
-                            const sellAt = row.inDailyPlan ? (row.planSellAt || '—') : '—';
-                            const metrics = (row.expectedGainText || row.hitRateText)
-                                ? `<span class="katilim-metrics">
-                                       <span class="katilim-gain">${row.expectedGainText || '—'}</span>
-                                       <span class="katilim-hit">isabet ${row.hitRateText || '—'}</span>
-                                   </span>`
-                                : '<span class="text-muted">—</span>';
+                            const sig = signalOf(row);
+                            const isStrong = (sig.text || '').includes('Güçlü Al');
+                            let tone = row.toneClass || 'tone-neutral';
+                            if (isStrong) tone = 'tone-strong';
+                            else if ((sig.text || '') === 'Al') tone = tone === 'tone-opportunity' ? tone : 'tone-al';
+
+                            const badgeClass = isStrong
+                                ? 'bg-success'
+                                : (sig.badge || 'bg-secondary');
+
+                            const inPlan = !!(row.inDailyPlan || row.inOpportunityPlan);
+                            const buyAt = inPlan ? (row.planBuyAt || '10:15') : '—';
+                            const sellAt = inPlan ? (row.planSellAt || '—') : '—';
+                            const metrics = showOutcome
+                                ? outcomeBadgeHtml(row.predictionOutcome, row.predictionOutcomeText)
+                                : ((row.expectedGainText || row.hitRateText)
+                                    ? `<span class="katilim-metrics">
+                                           <span class="katilim-gain">${row.expectedGainText || '—'}</span>
+                                           <span class="katilim-hit">isabet ${row.hitRateText || '—'}</span>
+                                       </span>`
+                                    : '<span class="text-muted">—</span>');
+
+                            const col6 = isToday
+                                ? `<span class="small text-muted">${(sig.text || '').includes('Sat') ? 'Bugün çık' : (sig.text || '').includes('Al') ? 'Bugün işlem' : 'İzle'}</span>`
+                                : (inPlan
+                                    ? `<span class="katilim-time buy">${buyAt}</span>`
+                                    : '<span class="text-muted">—</span>');
+                            const col7 = isToday
+                                ? '<span class="text-muted">—</span>'
+                                : (inPlan
+                                    ? `<span class="katilim-time sell">${sellAt}</span>`
+                                    : '<span class="text-muted">—</span>');
+
+                            const rowOutcome = showOutcome ? outcomeRowClass(row.predictionOutcome) : '';
+
                             return `
-                            <tr class="${row.toneClass || 'tone-neutral'}">
+                            <tr class="${tone} ${rowOutcome}">
                                 <td>
                                     <a class="fw-bold text-decoration-none text-reset" href="/Stocks/Details/${row.symbol}">${row.symbol}</a>
                                     <div class="small opacity-75">${row.name || ''}</div>
@@ -803,20 +1351,21 @@
                                 <td class="text-end fw-semibold">${formatNumber(row.close, 2)}</td>
                                 <td class="text-end fw-semibold ${chClass}">${chText}</td>
                                 <td class="text-center">
-                                    <span class="badge ${row.sameDayBadge || 'bg-secondary'}">${row.sameDayText || 'Bekle'}</span>
+                                    ${signalWhyBadge(
+                                        badgeClass,
+                                        sig.text || 'Bekle',
+                                        `${row.symbol} · neden ${sig.text || 'Bekle'}?`,
+                                        buildWhyPopup(row))}
                                 </td>
                                 <td class="text-center">${metrics}</td>
-                                <td class="text-center">${row.inDailyPlan
-                                    ? `<span class="katilim-time buy">${buyAt}</span>`
-                                    : '<span class="text-muted">—</span>'}</td>
-                                <td class="text-center">${row.inDailyPlan
-                                    ? `<span class="katilim-time sell">${sellAt}</span>`
-                                    : '<span class="text-muted">—</span>'}</td>
+                                <td class="text-center">${col6}</td>
+                                <td class="text-center">${col7}</td>
                             </tr>`;
                         }).join('')}
                     </tbody>
                 </table>
             </div>`;
+        wireWhyPopups(container);
     }
 
     function applyDashboardData(data) {
@@ -830,7 +1379,17 @@
 
         const sameDayColHeader = document.getElementById('sameDayColHeader');
         if (sameDayColHeader) {
-            sameDayColHeader.textContent = data.sameDayColumnLabel || formatDate(data.marketDataDate).slice(0, 5);
+            sameDayColHeader.textContent = data.showTodaySignalColumn
+                ? (data.sameDayColumnLabel || 'Bugün')
+                : 'Bugün';
+        }
+
+        const tomorrowColHeader = document.getElementById('tomorrowColHeader');
+        if (tomorrowColHeader) {
+            const tradeDate = data.dailyTradePlan && data.dailyTradePlan.tradeDateText
+                ? String(data.dailyTradePlan.tradeDateText).split(' ')[0]
+                : '';
+            tomorrowColHeader.textContent = tradeDate ? `Yarın ${tradeDate}` : 'Yarın';
         }
 
         const shortHorizonColHeader = document.getElementById('shortHorizonColHeader');
@@ -848,20 +1407,40 @@
             }
         }
 
+        lastDashboardData = data;
+        if (typeof data.isSessionOpen === 'boolean') {
+            config.isSessionOpen = data.isSessionOpen;
+        }
+
+        applyHorizonMode(data);
+
         updateStats(data);
-        updateCharts(data);
-        renderMorningChecklist(data);
+        try { updateCharts(data); } catch { /* charts optional */ }
+        // Makro haber: ilk etapta çizme — kullanıcı "Haberleri yükle" ile
         renderDailyTradePlan(data);
+        renderOpportunityPlan(data);
         renderParticipationBoard(data);
-        renderTable(data.stocks);
-        renderSameDayBuys(data);
-        renderNextDaySurge(data);
-        renderTopOpportunities(data.topOpportunities && data.topOpportunities.length
-            ? data.topOpportunities
-            : data.stocks);
+        renderTodayPlan(data);
+        // Tüm hisseler: ilk etapta çizme — kullanıcı tıklayınca
+        if (data.allStocksLoaded) {
+            const gate = document.getElementById('allStocksLazyGate');
+            const wrap = document.getElementById('allStocksTableWrap');
+            if (gate) gate.classList.add('d-none');
+            if (wrap) wrap.classList.remove('d-none');
+            renderTable(data.stocks, data.showTodaySignalColumn ?? data.isSessionOpen);
+        }
         renderTodaySignalChanges(data.todaySignalChanges);
         hasLoadedOnce = true;
         setLoading(false);
+
+        // Bugün Al sayısı
+        const buyEl = document.getElementById('statBuyCount');
+        if (buyEl) {
+            if (horizonMode === 'today') {
+                const n = (data.sameDayBuyCandidates || []).length;
+                buyEl.textContent = String(n);
+            }
+        }
 
         if (data.hasError) {
             setStatus('Veri hatası', 'danger');
@@ -891,32 +1470,84 @@
             setStatus('Güncelleniyor...', 'warning');
         }
 
+        let slowHintTimer = null;
         try {
-            const response = await fetch(buildApiUrl(), {
-                headers: { Accept: 'application/json' }
+            if (!hasLoadedOnce && loadingBanner) {
+                slowHintTimer = setTimeout(() => {
+                    const span = loadingBanner.querySelector('span');
+                    if (span) span.textContent = 'Arka planda hazırlanıyor… (bekleyin)';
+                }, 2500);
+            }
+
+            const controller = new AbortController();
+            const abortTimer = setTimeout(() => controller.abort(), 55000);
+            const response = await fetch(buildApiUrl(false), {
+                headers: { Accept: 'application/json' },
+                signal: controller.signal
             });
+            clearTimeout(abortTimer);
 
             if (!response.ok) {
                 throw new Error(`HTTP ${response.status}`);
             }
 
             const data = await response.json();
-            applyDashboardData(data);
+
+            if (data.isPending) {
+                pendingPollAttempts += 1;
+                setStatus('Hazırlanıyor…', 'warning');
+                if (loadingBanner) {
+                    const span = loadingBanner.querySelector('span');
+                    if (span) {
+                        span.textContent = `Veriler hazırlanıyor… (${pendingPollAttempts})`;
+                    }
+                }
+                isRefreshing = false;
+                if (pendingPollTimer) clearTimeout(pendingPollTimer);
+                if (pendingPollAttempts <= 60) {
+                    pendingPollTimer = setTimeout(() => refreshDashboard(true), 1500);
+                } else {
+                    setLoading(false);
+                    setStatus('Zaman aşımı', 'danger');
+                    if (errorBanner) {
+                        errorBanner.textContent = 'Veri hazırlanamadı. Yenile’ye basın.';
+                        errorBanner.classList.remove('d-none');
+                    }
+                    pendingPollAttempts = 0;
+                }
+                return;
+            }
+
+            pendingPollAttempts = 0;
+            try {
+                applyDashboardData(data);
+            } catch (renderError) {
+                console.error('Dashboard render hatası:', renderError);
+                setLoading(false);
+                setStatus('Arayüz hatası', 'danger');
+                if (errorBanner) {
+                    errorBanner.textContent = 'Veri geldi ama ekran çizilemedi. Ctrl+F5 deneyin.';
+                    errorBanner.classList.remove('d-none');
+                }
+            }
             resetCountdown();
         } catch (error) {
             console.error('Dashboard yükleme hatası:', error);
-            setStatus('Yükleme başarısız', 'danger');
             setLoading(false);
-            if (!hasLoadedOnce && stocksTableBody) {
-                stocksTableBody.innerHTML = `
-                    <tr>
-                        <td colspan="15" class="text-center text-danger py-4">
-                            Veriler yüklenemedi. “Şimdi güncelle” ile tekrar deneyin.
-                        </td>
-                    </tr>`;
+            const msg = error && error.name === 'AbortError'
+                ? 'İstek 55sn’de bitmedi. Yenile’ye basın.'
+                : 'Panel verisi yüklenemedi. Yenile’ye basın.';
+            setStatus('Yükleme hatası', 'danger');
+            if (errorBanner) {
+                errorBanner.textContent = msg;
+                errorBanner.classList.remove('d-none');
             }
         } finally {
+            if (slowHintTimer) clearTimeout(slowHintTimer);
             isRefreshing = false;
+            if (hasLoadedOnce) {
+                setLoading(false);
+            }
         }
     }
 
@@ -955,10 +1586,124 @@
         }, intervalSeconds * 1000);
     }
 
+    const loadMacroNewsBtn = document.getElementById('loadMacroNewsBtn');
+    if (loadMacroNewsBtn) {
+        loadMacroNewsBtn.addEventListener('click', async () => {
+            const status = document.getElementById('loadMacroNewsStatus');
+            loadMacroNewsBtn.disabled = true;
+            if (status) {
+                status.classList.remove('d-none');
+                status.textContent = 'Google News taranıyor…';
+            }
+            try {
+                const controller = new AbortController();
+                const t = setTimeout(() => controller.abort(), 12000);
+                const asOf = selectedAsOf || (document.getElementById('horizonModeSelect') || {}).value || '';
+                const url = asOf
+                    ? `/api/dashboard/macro-news?asOf=${encodeURIComponent(asOf)}`
+                    : '/api/dashboard/macro-news';
+                const response = await fetch(url, {
+                    headers: { Accept: 'application/json' },
+                    signal: controller.signal
+                });
+                clearTimeout(t);
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const news = await response.json();
+                renderMacroNews(news);
+                if (lastDashboardData) {
+                    lastDashboardData.macroNews = news;
+                }
+                if (status) {
+                    const n = (news.headlines && news.headlines.length) || 0;
+                    status.textContent = n > 0 ? `${n} başlık` : 'Tamam';
+                }
+            } catch (e) {
+                console.error(e);
+                if (status) status.textContent = 'Yüklenemedi — tekrar deneyin.';
+                loadMacroNewsBtn.disabled = false;
+            }
+        });
+    }
+
+    const loadAllStocksBtn = document.getElementById('loadAllStocksBtn');
+    if (loadAllStocksBtn) {
+        loadAllStocksBtn.addEventListener('click', async () => {
+            const status = document.getElementById('loadAllStocksStatus');
+            loadAllStocksBtn.disabled = true;
+            if (status) {
+                status.classList.remove('d-none');
+                status.textContent = 'Yükleniyor…';
+            }
+            try {
+                const controller = new AbortController();
+                const t = setTimeout(() => controller.abort(), 120000);
+                const response = await fetch(buildApiUrl(true), {
+                    headers: { Accept: 'application/json' },
+                    signal: controller.signal
+                });
+                clearTimeout(t);
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const data = await response.json();
+                const gate = document.getElementById('allStocksLazyGate');
+                const wrap = document.getElementById('allStocksTableWrap');
+                if (gate) gate.classList.add('d-none');
+                if (wrap) wrap.classList.remove('d-none');
+                if (lastDashboardData) {
+                    lastDashboardData.stocks = data.stocks;
+                    lastDashboardData.allStocksLoaded = true;
+                    lastDashboardData.totalCount = data.totalCount;
+                    lastDashboardData.strongBuyOrBuyCount = data.strongBuyOrBuyCount;
+                }
+                renderTable(data.stocks, data.showTodaySignalColumn ?? data.isSessionOpen);
+                if (status) status.textContent = `${data.stocks?.length || 0} hisse`;
+            } catch (e) {
+                console.error(e);
+                if (status) status.textContent = 'Yüklenemedi — tekrar deneyin.';
+                loadAllStocksBtn.disabled = false;
+            }
+        });
+    }
+
     if (refreshNowBtn) {
         refreshNowBtn.addEventListener('click', () => {
             refreshDashboard(true);
         });
+    }
+
+    const horizonSelect = document.getElementById('horizonModeSelect');
+    if (horizonSelect) {
+        try {
+            const savedAsOf = localStorage.getItem('analyzer-control-asof');
+            if (savedAsOf && [...horizonSelect.options].some((o) => o.value === savedAsOf)) {
+                horizonSelect.value = savedAsOf;
+            } else {
+                const preferredKind = config.isSessionOpen ? 'today' : 'forward';
+                const pref = [...horizonSelect.options].find((o) => o.getAttribute('data-kind') === preferredKind);
+                if (pref) horizonSelect.value = pref.value;
+            }
+        } catch {
+            const preferredKind = config.isSessionOpen ? 'today' : 'forward';
+            const pref = [...horizonSelect.options].find((o) => o.getAttribute('data-kind') === preferredKind);
+            if (pref) horizonSelect.value = pref.value;
+        }
+
+        syncHorizonFromControl();
+
+        horizonSelect.addEventListener('change', () => {
+            syncHorizonFromControl();
+            try { localStorage.setItem('analyzer-control-asof', selectedAsOf); } catch { /* ignore */ }
+            resetMacroNewsUi();
+            hasLoadedOnce = false;
+            const gate = document.getElementById('allStocksLazyGate');
+            const wrap = document.getElementById('allStocksTableWrap');
+            if (gate) gate.classList.remove('d-none');
+            if (wrap) wrap.classList.add('d-none');
+            const loadBtn = document.getElementById('loadAllStocksBtn');
+            if (loadBtn) loadBtn.disabled = false;
+            refreshDashboard(true);
+        });
+    } else {
+        syncHorizonFromControl();
     }
 
     document.addEventListener('visibilitychange', () => {
@@ -968,6 +1713,7 @@
     });
 
     // Kritik: sayfa acilir acilmaz veriyi cek (interval bekleme!)
+    applyHorizonMode(null);
     if (deferLoad || liveEnabled) {
         setLoading(true);
         refreshDashboard(true);

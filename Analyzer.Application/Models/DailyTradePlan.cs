@@ -115,6 +115,13 @@ public sealed class ParticipationBoardRow
     public bool InOpportunityPlan { get; set; }
 
     public string ToneClass { get; set; } = "tone-neutral";
+
+    public string PredictionOutcome { get; set; } = "na";
+
+    public string PredictionOutcomeText { get; set; } = string.Empty;
+
+    /// <summary>Rozet üzerine gelince gösterilen gerekçe satırları.</summary>
+    public IReadOnlyList<string> WhyLines { get; set; } = Array.Empty<string>();
 }
 
 /// <summary>

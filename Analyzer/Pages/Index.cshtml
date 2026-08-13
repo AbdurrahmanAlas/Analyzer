@@ -39,7 +39,7 @@
             </div>
             <div id="macroNewsLazyGate" class="macro-news-lazy-gate">
                 <p class="small text-muted mb-2 mb-md-3">
-                    İlk açılışta haber çekilmez (yavaşlatmasın). Fed / TCMB / enflasyon için:
+                    Seçilen kontrol gününe göre Fed/Trump · TCMB/Erdoğan · enflasyon taranır; hisse etkisi yazılır.
                 </p>
                 <button type="button" class="btn btn-sm btn-outline-primary" id="loadMacroNewsBtn">
                     Haberleri yükle
@@ -50,6 +50,8 @@
                 <p class="small text-muted mb-1" id="macroNewsSummary"></p>
                 <p class="small mb-1 d-none" id="macroNewsUpcoming"></p>
                 <div class="small text-muted mb-2" id="macroNewsBias"></div>
+                <div class="mb-2" id="macroNewsScenarios"></div>
+                <div class="mb-2" id="macroNewsStockImpacts"></div>
                 <ul class="macro-news-list mb-0" id="macroNewsHeadlines"></ul>
             </div>
         </div>
@@ -66,16 +68,16 @@
 <form method="get" class="card shadow-sm mb-4 border-0 filter-bar" id="mainFilterForm">
     <div class="card-body py-3">
         <div class="row g-3 align-items-end">
-            <div class="col-md-4">
-                <label class="form-label small text-muted mb-1" for="horizonModeSelect">Kontrol</label>
+            <div class="col-md-5">
+                <label class="form-label small text-muted mb-1" for="horizonModeSelect">Kontrol günü</label>
                 <select class="form-select form-select-sm" id="horizonModeSelect" name="horizonMode">
-                    <option value="tomorrow">Yarın için kontrol</option>
-                    <option value="today">Bugün için kontrol</option>
+                    @foreach (var opt in Analyzer.Application.BistMarketHours.GetControlDateOptions())
+                    {
+                        <option value="@opt.Date.ToString("yyyy-MM-dd")" data-kind="@opt.Kind">@opt.Label</option>
+                    }
                 </select>
                 <div class="form-text" id="horizonModeHint">
-                    @(sessionOpen
-                        ? "Seans açık · bugün veya yarın seç."
-                        : "Seans kapalı · yine de bugün/yarın görünümünü seçebilirsin.")
+                    Geçmiş 3 gün · bugün · yarın / +2. Geçmişte tuttu=yeşil, tutmadı=kırmızı.
                 </div>
             </div>
             <div class="col-md-3">
@@ -109,10 +111,10 @@
         <div class="card-body">
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
                 <h2 class="h5 mb-0">Bugün katılım tablosu</h2>
-                <span class="badge bg-success" id="todayPlanBadge">Bugün Al / Sat</span>
+                <span class="badge bg-success" id="todayPlanBadge">Al ≥%60</span>
             </div>
             <p class="small text-muted mb-3" id="todayPlanNote">
-                Bugün alayım mı, satayım mı? Aynı gün işlem; geceye taşıma. Garanti değil.
+                Al isabet ≥%60 · Güçlü Al ≥%70. Peşinden koşma yok. Tavsiye değildir; zarar edebilirsin.
             </p>
             <div id="todayPlanTable">
                 <div class="alert alert-light mb-0">Yükleniyor…</div>

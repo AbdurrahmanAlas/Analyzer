@@ -69,7 +69,7 @@ public sealed class LiveDashboardResponse
         Array.Empty<LiveStockRow>();
 
     public string SameDayBuyNote { get; set; } =
-        "Bugün Al / Sat — aynı gün işlem. Satışta çık, geceye taşıma. Garanti değil.";
+        "Al ≥%60 · Güçlü Al ≥%70. Gün yükselmişse peşinden koşma. Garanti değil.";
 
     public DailyTradePlan DailyTradePlan { get; set; } = new();
 
@@ -94,6 +94,23 @@ public sealed class LiveDashboardResponse
 
     /// <summary>Analiz arka planda sürüyor — istemci kısa süre sonra tekrar sormalı.</summary>
     public bool IsPending { get; set; }
+
+    public string SelectedControlDate { get; set; } = string.Empty;
+
+    public string SelectedControlKind { get; set; } = "today";
+
+    public IReadOnlyList<ControlDateDto> ControlDates { get; set; } = Array.Empty<ControlDateDto>();
+
+    public bool ShowPredictionOutcome { get; set; }
+}
+
+public sealed class ControlDateDto
+{
+    public string Value { get; set; } = string.Empty;
+
+    public string Label { get; set; } = string.Empty;
+
+    public string Kind { get; set; } = "today";
 }
 
 public sealed class NextDaySurgeRow
@@ -212,4 +229,11 @@ public sealed class LiveStockRow
     public string IntradayMomentumLabel { get; set; } = string.Empty;
 
     public decimal? SessionDayChangePercent { get; set; }
+
+    /// <summary>hit | miss | pending | na</summary>
+    public string PredictionOutcome { get; set; } = "na";
+
+    public string PredictionOutcomeText { get; set; } = string.Empty;
+
+    public decimal? OutcomeReturnPercent { get; set; }
 }

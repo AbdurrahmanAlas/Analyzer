@@ -17,8 +17,16 @@ public static class LiveDashboardMapper
         IReadOnlyList<IntradaySignalChangeDto> todaySignalChanges,
         bool isSessionOpen,
         bool hasError = false,
-        string? errorMessage = null)
+        string? errorMessage = null,
+        DateTime? selectedControlDate = null,
+        string controlKind = "today")
     {
+        var controlOptions = BistMarketHours.GetControlDateOptions();
+        var session = controlOptions.First(o => o.Kind == "today").Date;
+        var selected = selectedControlDate?.Date ?? session;
+        var kind = controlOptions.FirstOrDefault(o => o.Date == selected)?.Kind ?? controlKind;
+        var showOutcome = kind == "past";
+
         var filtered = DashboardFilters.Apply(
             dashboard.Results,
             onlyParticipationCompliant,
@@ -143,19 +151,30 @@ public static class LiveDashboardMapper
             NextDaySurgeCandidates = nextDaySurge,
             NextDaySurgeTargetDateText = nextDayTarget.ToString("dd.MM.yyyy"),
             NextDaySurgeNote =
-                "Sadece katılım. Yarın ≥+%5; geçmiş isabet ≥%75 · RSI/MACD/EMA sıkı. Garanti değil.",
+                "Sadece katılım. Yarın ≥+%5; geçmiş isabet ≥%65. Garanti değil.",
             NextDayPlus2Candidates = nextDayPlus2,
             NextDayPlus2Note =
-                "Sadece katılım. Yarın ≥+%1; geçmiş isabet ≥%80 · sıkı kurulum. Garanti değil.",
+                "Sadece katılım. Yarın ≥+%1; geçmiş isabet ≥%60. Garanti değil.",
             SameDayBuyCandidates = sameDayBuys,
             SameDayBuyNote =
-                "Bugün Al / Sat — aynı gün işlem. Satışta çık, geceye taşıma. Garanti değil.",
+                "Al ≥%60 · Güçlü Al ≥%70 · güçlü kapanış (tepeye yakın) ayrı. Gün +%1,8 zayıf peşinden koşma yok. Garanti değil.",
             DailyTradePlan = dailyPlan,
             ParticipationBoard = DailyTradePlanBuilder.BuildParticipationBoard(dashboard.Results, dailyPlan),
             MorningChecklist = DailyTradePlanBuilder.BuildMorningChecklist(dailyPlan),
             OpportunityNote =
-                "Fırsat AÇIK: katılım · trend+momentum · isabet ≥%40. Daha çok Al; yanlış Al riski yüksek. Garanti değil.",
-            MacroNews = macro
+                "Fırsat: isabet ≥%55. Daha çok aday, daha yüksek hata riski. Garanti değil.",
+            MacroNews = macro,
+            SelectedControlDate = selected.ToString("yyyy-MM-dd"),
+            SelectedControlKind = kind,
+            ShowPredictionOutcome = showOutcome,
+            ControlDates = controlOptions
+                .Select(o => new ControlDateDto
+                {
+                    Value = o.Date.ToString("yyyy-MM-dd"),
+                    Label = o.Label,
+                    Kind = o.Kind
+                })
+                .ToList()
         };
     }
 
@@ -211,7 +230,10 @@ public static class LiveDashboardMapper
             PurificationRateMissing = stock.ParticipationCompliance.IsCompliant &&
                 !stock.ParticipationCompliance.PurificationRatePercent.HasValue,
             IntradayMomentumLabel = stock.IntradayMomentumLabel,
-            SessionDayChangePercent = stock.SessionDayChangePercent
+            SessionDayChangePercent = stock.SessionDayChangePercent,
+            PredictionOutcome = stock.PredictionOutcome,
+            PredictionOutcomeText = stock.PredictionOutcomeText,
+            OutcomeReturnPercent = stock.OutcomeReturnPercent
         };
     }
 }

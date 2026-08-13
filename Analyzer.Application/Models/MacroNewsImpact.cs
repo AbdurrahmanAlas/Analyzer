@@ -32,6 +32,14 @@ public sealed class MacroNewsImpact
     public bool FromCache { get; set; }
 
     public IReadOnlyList<MacroNewsItem> Headlines { get; set; } = Array.Empty<MacroNewsItem>();
+
+    /// <summary>Seçilen güne özel senaryo satırları (Trump/Erdogan/enflasyon…).</summary>
+    public IReadOnlyList<string> ScenarioNotes { get; set; } = Array.Empty<string>();
+
+    /// <summary>Hisse / sektör etki özeti.</summary>
+    public IReadOnlyList<string> StockImpactNotes { get; set; } = Array.Empty<string>();
+
+    public string? AsOfDateText { get; set; }
 }
 
 public sealed class MacroNewsItem

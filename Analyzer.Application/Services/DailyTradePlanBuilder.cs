@@ -26,7 +26,9 @@ public static class DailyTradePlanBuilder
         var buys = new List<DailyTradePlanItem>();
 
         foreach (var x in compliant
-            .Where(r => r.NextDaySurgeCandidate)
+            .Where(r => r.NextDaySurgeCandidate
+                        && r.NextDaySurgeHitRatePercent >= 65m
+                        && r.NextDaySurgeSampleCount >= 5)
             .OrderByDescending(r => r.NextDaySurgeHitRatePercent)
             .ThenByDescending(r => r.NextDaySurgeConfidence))
         {
@@ -42,7 +44,9 @@ public static class DailyTradePlanBuilder
         }
 
         foreach (var x in compliant
-            .Where(r => r.NextDayPlus2Candidate)
+            .Where(r => r.NextDayPlus2Candidate
+                        && r.NextDayPlus2HitRatePercent >= 60m
+                        && r.NextDayPlus2SampleCount >= 5)
             .OrderByDescending(r => r.NextDayPlus2HitRatePercent)
             .ThenByDescending(r => r.NextDayPlus2Confidence))
         {
@@ -128,19 +132,20 @@ public static class DailyTradePlanBuilder
             })
             .ToList();
 
-        // FORCE_AL_V37: kalite odaklı minimum plan (daha yüksek isabet)
-        EnsureMinimumBuyPlan(compliant, planBuys, minPlan: 6);
-        EnsureMinimumBuyPlan(compliant, opportunityBuys, minPlan: 10, opportunity: true);
-
+        // QUALITY_V49: dengeli — Al ≥%60, fırsat ≥%55
         planBuys = planBuys
+            .Where(b => (b.HitRatePercent ?? 0m) >= 60m)
             .OrderBy(b => GetSignalTextSortRank(b.SignalText))
             .ThenByDescending(b => b.HitRatePercent ?? 0m)
             .ThenBy(b => b.Symbol)
+            .Take(10)
             .ToList();
         opportunityBuys = opportunityBuys
+            .Where(b => (b.HitRatePercent ?? 0m) >= 55m)
             .OrderBy(b => GetSignalTextSortRank(b.SignalText))
             .ThenByDescending(b => b.HitRatePercent ?? 0m)
             .ThenBy(b => b.Symbol)
+            .Take(10)
             .ToList();
 
         var sellTimes = planBuys.Select(b => b.SellAt).Distinct().OrderBy(t => t).ToList();
@@ -159,15 +164,15 @@ public static class DailyTradePlanBuilder
             CheckpointTimes = Array.Empty<string>(),
             ModeLabel = mode,
             Summary = planBuys.Count == 0
-                ? $"Bugün kontrol · yarın ({tradeDate:dd.MM.yyyy}) sıkı Al adayı yok"
+                ? $"Yarın ({tradeDate:dd.MM.yyyy}) · isabet ≥%60 Al adayı yok"
                   + (opportunityBuys.Count > 0 ? $" · fırsat: {opportunityBuys.Count}" : "")
-                : $"Bugün kontrol · yarın {tradeDate:dd.MM.yyyy} · {planBuys.Count} sıkı aday · {BuyTime} Al · Sat: {rangeText}",
+                : $"Yarın {tradeDate:dd.MM.yyyy} · {planBuys.Count} aday (isabet ≥%60) · {BuyTime} Al · Sat: {rangeText}",
             Steps = Array.Empty<string>(),
             Buys = planBuys,
             OpportunityBuys = opportunityBuys,
             OpportunitySummary = opportunityBuys.Count == 0
-                ? "Fırsat modunda da aday yok."
-                : $"Fırsat: {opportunityBuys.Count} Al/Güçlü Al · gevşek kurulum · yanlış Al riski yüksek."
+                ? "Fırsat modunda aday yok (isabet ≥%55)."
+                : $"Fırsat: {opportunityBuys.Count} · isabet ≥%55. Yanlış Al riski var; garanti değil."
         };
     }
 
@@ -341,7 +346,10 @@ public static class DailyTradePlanBuilder
                     HitRateText = hitText,
                     InDailyPlan = planItem is not null,
                     InOpportunityPlan = oppItem is not null && planItem is null,
-                    ToneClass = tone
+                    ToneClass = tone,
+                    PredictionOutcome = r.PredictionOutcome,
+                    PredictionOutcomeText = r.PredictionOutcomeText,
+                    WhyLines = SignalWhyBuilder.Build(r, active, null)
                 };
             })
             // Güçlü Al → Al → Sat → Bekle/İzle → Güçlü Sat

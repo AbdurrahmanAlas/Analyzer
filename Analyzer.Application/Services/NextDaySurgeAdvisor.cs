@@ -11,9 +11,9 @@ public static class NextDaySurgeAdvisor
 {
     public const decimal TargetMovePercent5 = 5m;
     public const decimal TargetMovePercent2 = 1m;
-    public const decimal MinHistoricalHitRatePercent = 45m;
-    public const decimal MinHistoricalHitRatePercentMild = 40m;
-    public const int MinHistoricalSamples = 2;
+    public const decimal MinHistoricalHitRatePercent = 60m;
+    public const decimal MinHistoricalHitRatePercentMild = 55m;
+    public const int MinHistoricalSamples = 5;
     public const int LookbackBars = 120;
 
     /// <summary>Geriye uyum — %5 hedef.</summary>

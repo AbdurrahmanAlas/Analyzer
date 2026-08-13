@@ -28,16 +28,20 @@ public static class SignalWhyBuilder
             lines.Add($"Katılım: {stock.ParticipationCompliance.Status}");
         }
 
-        // Bugün
+        // Bugün — ne diyor + neden
         lines.Add(
-            $"Bugün: {stock.SameDayLabel}"
+            $"Bugün sinyal: {stock.SameDayLabel}"
             + (stock.SameDayHitRatePercent > 0
-                ? $" · isabet %{stock.SameDayHitRatePercent.ToString("N0", tr)}"
+                ? $" · geçmiş isabet %{stock.SameDayHitRatePercent.ToString("N0", tr)}"
                   + (stock.SameDayHitSampleCount > 0 ? $" ({stock.SameDayHitSampleCount} örnek)" : "")
                 : ""));
         if (!string.IsNullOrWhiteSpace(stock.SameDaySummary))
         {
-            lines.Add("• " + Trim(stock.SameDaySummary, 120));
+            lines.Add("Neden: " + Trim(stock.SameDaySummary, 140));
+        }
+        else
+        {
+            lines.Add(ExplainSameDayLabel(stock.SameDayLabel));
         }
 
         // Yarın
@@ -117,13 +121,40 @@ public static class SignalWhyBuilder
             lines.Add($"Gün %: {(day >= 0 ? "+" : "")}{day.ToString("N2", tr)}");
         }
 
-        // Sermaye artırımı vb. — veri yoksa dürüst ol
-        if (lines.All(l => !l.Contains("sermaye", StringComparison.OrdinalIgnoreCase)))
+        lines.Add("⚠ Garanti yok · yanlış olabilir · zararı göze almadan alma.");
+
+        return lines.Take(16).ToList();
+    }
+
+    private static string ExplainSameDayLabel(string label)
+    {
+        if (string.IsNullOrWhiteSpace(label))
         {
-            // placeholder yok; kullanıcı sorduğu için not
+            return "Neden: net kurulum yok → Bekle.";
         }
 
-        return lines.Take(14).ToList();
+        if (label.Contains("Güçlü Al", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Neden: sıkı kurulum + yüksek geçmiş isabet (yine de garanti değil).";
+        }
+
+        if (label.Contains("Al", StringComparison.OrdinalIgnoreCase)
+            && !label.Contains("değil", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Neden: Al kurulumu + yeterli isabet · Güçlü Al kadar sıkı değil.";
+        }
+
+        if (label.Contains("Güçlü Sat", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Neden: gün içi zarar / zayıflama → çıkış ağırlıklı.";
+        }
+
+        if (label.Contains("Sat", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Neden: eksi gün veya tepeyi bırakma → kâr/zarar koru.";
+        }
+
+        return "Neden: kurulum veya isabet yetmedi → Bekle (alma).";
     }
 
     public static (string Text, string Badge, string Rec, string Summary, decimal Hit) ResolveTomorrow(

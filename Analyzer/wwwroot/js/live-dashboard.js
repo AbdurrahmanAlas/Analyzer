@@ -24,14 +24,62 @@
     let pendingPollAttempts = 0;
 
     let lastDashboardData = null;
+    /** @type {'today'|'tomorrow'} UI table mode (past/today → today, forward → tomorrow) */
     let horizonMode = (config.horizonMode === 'today') ? 'today' : 'tomorrow';
+    /** @type {'past'|'today'|'forward'} */
+    let controlKind = 'today';
+    /** yyyy-MM-dd */
+    let selectedAsOf = '';
 
-    try {
-        const saved = localStorage.getItem('analyzer-horizon-mode');
-        if (saved === 'today' || saved === 'tomorrow') {
-            horizonMode = saved;
+    function getSelectKind() {
+        const select = document.getElementById('horizonModeSelect');
+        const opt = select && select.selectedOptions && select.selectedOptions[0];
+        return (opt && opt.getAttribute('data-kind')) || controlKind || 'today';
+    }
+
+    function syncHorizonFromControl() {
+        controlKind = getSelectKind();
+        horizonMode = controlKind === 'forward' ? 'tomorrow' : 'today';
+        const select = document.getElementById('horizonModeSelect');
+        if (select && select.value) {
+            selectedAsOf = select.value;
         }
-    } catch { /* ignore */ }
+    }
+
+    function isPastControl() {
+        return controlKind === 'past' || !!(lastDashboardData && lastDashboardData.showPredictionOutcome);
+    }
+
+    function outcomeRowClass(code) {
+        if (code === 'hit') return 'outcome-hit';
+        if (code === 'miss') return 'outcome-miss';
+        return '';
+    }
+
+    function outcomeBadgeHtml(code, text) {
+        const t = text || (code === 'hit' ? 'Tuttu' : code === 'miss' ? 'Tutmadı' : '—');
+        if (code === 'hit') {
+            return `<span class="outcome-pill hit">${escapeHtml(t)}</span>`;
+        }
+        if (code === 'miss') {
+            return `<span class="outcome-pill miss">${escapeHtml(t)}</span>`;
+        }
+        return `<span class="outcome-pill na">${escapeHtml(t)}</span>`;
+    }
+
+    function resetMacroNewsUi() {
+        const gate = document.getElementById('macroNewsLazyGate');
+        const content = document.getElementById('macroNewsContent');
+        const btn = document.getElementById('loadMacroNewsBtn');
+        const status = document.getElementById('loadMacroNewsStatus');
+        if (gate) gate.classList.remove('d-none');
+        if (content) content.classList.add('d-none');
+        if (btn) btn.disabled = false;
+        if (status) {
+            status.classList.add('d-none');
+            status.textContent = '';
+        }
+    }
 
     function formatDateTime(value) {
         const date = new Date(value);
@@ -68,6 +116,11 @@
 
         if (config.recommendationFilter) {
             params.set('recommendationFilter', config.recommendationFilter);
+        }
+
+        const asOf = selectedAsOf || (document.getElementById('horizonModeSelect') || {}).value;
+        if (asOf) {
+            params.set('asOf', asOf);
         }
 
         return `/api/dashboard/live?${params.toString()}`;
@@ -233,7 +286,9 @@
     }
 
     function buildWhyPopup(stock) {
-        const lines = Array.isArray(stock.signalWhyLines) ? stock.signalWhyLines : [];
+        const lines = Array.isArray(stock.signalWhyLines)
+            ? stock.signalWhyLines
+            : (Array.isArray(stock.whyLines) ? stock.whyLines : []);
         if (lines.length === 0) {
             const fallback = [
                 stock.sameDaySummary,
@@ -241,11 +296,38 @@
                 stock.recommendationText ? `10g: ${stock.recommendationText}` : ''
             ].filter(Boolean);
             if (fallback.length === 0) {
-                return '<div class="why-empty">Bu hisse için detaylı gerekçe yok.</div>';
+                return '<div class="why-empty">Bu hisse için detaylı gerekçe yok.</div>'
+                    + '<div class="why-risk">Garanti yok · yanlış olabilir · zararı göze almadan alma.</div>';
             }
-            return `<ul class="why-list">${fallback.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>`;
+            return `<ul class="why-list">${fallback.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>`
+                + '<div class="why-risk">Garanti yok · yanlış olabilir · zararı göze almadan alma.</div>';
         }
-        return `<ul class="why-list">${lines.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>`;
+        const hasRisk = lines.some((l) => String(l).includes('Garanti yok'));
+        return `<ul class="why-list">${lines.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>`
+            + (hasRisk ? '' : '<div class="why-risk">Garanti yok · yanlış olabilir · zararı göze almadan alma.</div>');
+    }
+
+    function buildWhyFromLines(lines, extra) {
+        const list = Array.isArray(lines) ? lines.filter(Boolean) : [];
+        if (extra) list.push(extra);
+        if (list.length === 0) {
+            return '<div class="why-empty">Gerekçe yok.</div>'
+                + '<div class="why-risk">Garanti yok · yanlış olabilir.</div>';
+        }
+        const hasRisk = list.some((l) => String(l).includes('Garanti yok'));
+        return `<ul class="why-list">${list.map((l) => `<li>${escapeHtml(l)}</li>`).join('')}</ul>`
+            + (hasRisk ? '' : '<div class="why-risk">Garanti yok · yanlış olabilir · zararı göze almadan alma.</div>');
+    }
+
+    /** Güçlü Al / Al / Sat rozeti — üzerine gelince neden baloncuğu */
+    function signalWhyBadge(badgeClass, label, title, whyBodyHtml) {
+        return `<button type="button" class="why-eye-btn signal-why-btn" aria-label="${escapeHtml(label)} — neden?">
+            <span class="badge signal-badge ${badgeClass || 'bg-secondary'}">${escapeHtml(label || 'Bekle')}</span>
+            <span class="why-popup" role="tooltip">
+                <span class="why-popup-title">${escapeHtml(title)}</span>
+                ${whyBodyHtml}
+            </span>
+        </button>`;
     }
 
     function wireWhyPopups(root) {
@@ -259,16 +341,15 @@
             const place = () => {
                 popup.classList.add('is-fixed-open');
                 const r = btn.getBoundingClientRect();
-                const w = Math.min(352, window.innerWidth - 16);
+                const w = Math.min(360, window.innerWidth - 16);
                 popup.style.width = w + 'px';
-                let left = r.right - w;
+                let left = r.left + (r.width / 2) - (w / 2);
                 if (left < 8) left = 8;
                 if (left + w > window.innerWidth - 8) left = window.innerWidth - w - 8;
                 let top = r.top - 8;
                 popup.style.left = left + 'px';
                 popup.style.top = '0px';
-                // ölçü için bir kez göster
-                const h = popup.offsetHeight || 120;
+                const h = popup.offsetHeight || 140;
                 top = r.top - h - 10;
                 if (top < 8) top = r.bottom + 10;
                 popup.style.top = top + 'px';
@@ -351,21 +432,34 @@
                 : dayPct > 0 ? 'text-success'
                 : dayPct < 0 ? 'text-danger' : 'text-muted';
 
+            const showOutcome = isPastControl();
+            const rowOutcome = showOutcome ? outcomeRowClass(stock.predictionOutcome) : '';
+
             const todayCell = horizonMode === 'today' ? `
                 <td class="text-center signal-col col-bugun">
-                    <span class="badge signal-badge ${stock.sameDayRecommendationBadge || 'bg-secondary'}">${escapeHtml(stock.sameDayRecommendationText || 'Bekle')}</span>
+                    ${signalWhyBadge(
+                        stock.sameDayRecommendationBadge || 'bg-secondary',
+                        stock.sameDayRecommendationText || 'Bekle',
+                        `${stock.symbol} · bugün neden ${stock.sameDayRecommendationText || 'Bekle'}?`,
+                        buildWhyPopup(stock))}
+                    ${showOutcome ? `<div class="mt-1">${outcomeBadgeHtml(stock.predictionOutcome, stock.predictionOutcomeText)}</div>` : ''}
                 </td>` : '';
 
             const tomorrowCell = horizonMode === 'tomorrow' ? `
                 <td class="text-center signal-col col-yarin">
-                    <span class="badge signal-badge ${stock.tomorrowRecommendationBadge || 'bg-secondary'}">${escapeHtml(stock.tomorrowRecommendationText || 'Bekle')}</span>
+                    ${signalWhyBadge(
+                        stock.tomorrowRecommendationBadge || 'bg-secondary',
+                        stock.tomorrowRecommendationText || 'Bekle',
+                        `${stock.symbol} · yarın neden ${stock.tomorrowRecommendationText || 'Bekle'}?`,
+                        buildWhyFromLines(stock.signalWhyLines, stock.tomorrowSummary))}
                 </td>` : '';
 
             return `
-            <tr data-symbol="${stock.symbol}">
+            <tr data-symbol="${stock.symbol}" class="${rowOutcome}">
                 <td>
                     <a class="fw-semibold text-decoration-none" href="/Stocks/Details/${stock.symbol}">${escapeHtml(stock.symbol)}</a>
                     <div class="stock-name">${escapeHtml(stock.name)}</div>
+                    ${showOutcome && horizonMode !== 'today' ? `<div class="mt-1">${outcomeBadgeHtml(stock.predictionOutcome, stock.predictionOutcomeText)}</div>` : ''}
                 </td>
                 <td><span class="text-nowrap">${escapeHtml(stock.sector)}</span></td>
                 <td class="text-end text-nowrap num fw-semibold">${formatNumber(stock.close, 2)}</td>
@@ -379,10 +473,18 @@
                 ${todayCell}
                 ${tomorrowCell}
                 <td class="text-center signal-col">
-                    <span class="badge signal-badge ${stock.shortHorizonRecommendationBadge || 'bg-secondary'}">${escapeHtml(stock.shortHorizonRecommendationText || 'Bekle')}</span>
+                    ${signalWhyBadge(
+                        stock.shortHorizonRecommendationBadge || 'bg-secondary',
+                        stock.shortHorizonRecommendationText || 'Bekle',
+                        `${stock.symbol} · 2g neden?`,
+                        buildWhyFromLines(stock.signalWhyLines, `2g skor ${stock.shortHorizonScore ?? '—'}`))}
                 </td>
                 <td class="text-center signal-col">
-                    <span class="badge signal-badge ${stock.recommendationBadge}">${escapeHtml(stock.recommendationText)}</span>
+                    ${signalWhyBadge(
+                        stock.recommendationBadge,
+                        stock.recommendationText,
+                        `${stock.symbol} · 10g neden?`,
+                        buildWhyFromLines(stock.signalWhyLines, `10g skor ${stock.score ?? '—'}`))}
                 </td>
                 <td class="text-center col-why">
                     <button type="button" class="why-eye-btn" aria-label="Neden bu sinyal?">
@@ -641,7 +743,7 @@
                                 <td class="text-end fw-semibold">${formatNumber(row.close, 2)}</td>
                                 <td class="text-end ${dayClass}">${dayPct == null ? '—' : ((dayPct > 0 ? '+' : '') + formatNumber(dayPct, 2) + '%')}</td>
                                 <td class="text-center">
-                                    <span class="badge signal-badge ${sigBadge}">${escapeHtml(sig)}</span>
+                                    ${signalWhyBadge(sigBadge, sig, `${row.symbol} · bugün neden ${sig}?`, buildWhyPopup(row))}
                                 </td>
                                 <td class="text-center col-why">
                                     <button type="button" class="why-eye-btn" aria-label="Neden?">
@@ -665,15 +767,31 @@
 
     function applyHorizonMode(data) {
         const select = document.getElementById('horizonModeSelect');
-        if (select && select.value !== horizonMode) {
-            select.value = horizonMode;
+        if (data && data.selectedControlDate && select) {
+            const match = [...select.options].find((o) => o.value === data.selectedControlDate);
+            if (match && select.value !== data.selectedControlDate) {
+                select.value = data.selectedControlDate;
+            }
+            if (data.selectedControlKind) {
+                controlKind = data.selectedControlKind;
+            }
+            selectedAsOf = data.selectedControlDate;
+            syncHorizonFromControl();
+        } else if (select && selectedAsOf && select.value !== selectedAsOf) {
+            select.value = selectedAsOf;
         }
 
         const hint = document.getElementById('horizonModeHint');
-        if (hint && data) {
-            hint.textContent = data.isSessionOpen
-                ? 'Seans açık · bugün veya yarın seç.'
-                : 'Seans kapalı · yine de bugün/yarın görünümünü seçebilirsin.';
+        if (hint) {
+            if (controlKind === 'past') {
+                hint.textContent = 'Geçmiş gün · tuttu=yeşil satır, tutmadı=kırmızı. Ertesi kapanışa göre.';
+            } else if (controlKind === 'forward') {
+                hint.textContent = 'İleri gün · yarın / +2 plan görünümü. Garanti yok.';
+            } else {
+                hint.textContent = data && data.isSessionOpen
+                    ? 'Bugün · aynı gün Al/Sat. Makro haber seçilen güne göre.'
+                    : 'Bugün (seans günü) · aynı gün Al/Sat. Makro haber seçilen güne göre.';
+            }
         }
 
         document.querySelectorAll('.mode-today').forEach((el) => {
@@ -683,37 +801,57 @@
             el.classList.toggle('d-none', horizonMode !== 'tomorrow');
         });
 
+        const dateLabel = selectedAsOf
+            ? selectedAsOf.split('-').reverse().join('.')
+            : '';
+
         const hero = document.getElementById('panelHeroSub');
         if (hero) {
-            hero.textContent = horizonMode === 'today'
-                ? 'Bugün kontrol · aynı gün Al / Sat · isabet'
-                : 'Yarın kontrol · katılım planı · tahmini % · isabet';
+            if (controlKind === 'past') {
+                hero.textContent = `${dateLabel} geçmiş · tuttu / tutmadı`;
+            } else if (horizonMode === 'today') {
+                hero.textContent = 'Bugün kontrol · aynı gün Al / Sat · isabet';
+            } else {
+                hero.textContent = 'Yarın kontrol · katılım planı · tahmini % · isabet';
+            }
         }
 
         const boardTitle = document.getElementById('participationBoardTitle');
         if (boardTitle) {
-            boardTitle.textContent = horizonMode === 'today'
-                ? 'Katılım panosu (bugün)'
-                : 'Katılım panosu (yarın bakış)';
+            if (controlKind === 'past') {
+                boardTitle.textContent = `Katılım panosu (${dateLabel})`;
+            } else {
+                boardTitle.textContent = horizonMode === 'today'
+                    ? 'Katılım panosu (bugün)'
+                    : 'Katılım panosu (yarın bakış)';
+            }
         }
 
         const boardNote = document.getElementById('participationBoardNote');
         if (boardNote) {
-            boardNote.textContent = horizonMode === 'today'
-                ? 'Bugün Al / Sat özeti. Güçlü Al yeşil. Peşinden koşma.'
-                : 'Yarın planı / fırsat. Alış-Satış saati yoksa alma.';
+            if (controlKind === 'past') {
+                boardNote.textContent = 'O günkü sinyal + ertesi gün tuttu/tutmadı. Yeşil=tuttu, kırmızı=tutmadı.';
+            } else {
+                boardNote.textContent = horizonMode === 'today'
+                    ? 'Bugün Al / Sat özeti. Güçlü Al yeşil. Peşinden koşma.'
+                    : 'Yarın planı / fırsat. Alış-Satış saati yoksa alma.';
+            }
         }
 
         const stocksTitle = document.getElementById('allStocksTitle');
         if (stocksTitle) {
-            stocksTitle.textContent = horizonMode === 'today' ? 'Tüm hisseler · bugün' : 'Tüm hisseler · yarın';
+            if (controlKind === 'past') {
+                stocksTitle.textContent = `Tüm hisseler · ${dateLabel}`;
+            } else {
+                stocksTitle.textContent = horizonMode === 'today' ? 'Tüm hisseler · bugün' : 'Tüm hisseler · yarın';
+            }
         }
 
         const stocksHint = document.getElementById('allStocksModeHint');
         if (stocksHint) {
-            stocksHint.textContent = horizonMode === 'today'
-                ? 'Bugün sinyaline göre sıralı'
-                : 'Yarın sinyaline göre sıralı';
+            stocksHint.textContent = controlKind === 'past'
+                ? 'Geçmiş sinyal · tuttu/tutmadı renkli'
+                : (horizonMode === 'today' ? 'Bugün sinyaline göre sıralı' : 'Yarın sinyaline göre sıralı');
         }
 
         const buyLabel = document.getElementById('statBuyLabel');
@@ -865,6 +1003,8 @@
         const summary = document.getElementById('macroNewsSummary');
         const upcoming = document.getElementById('macroNewsUpcoming');
         const bias = document.getElementById('macroNewsBias');
+        const scenarios = document.getElementById('macroNewsScenarios');
+        const stockImpacts = document.getElementById('macroNewsStockImpacts');
         const list = document.getElementById('macroNewsHeadlines');
         if (!badge || !summary || !list) {
             return;
@@ -881,7 +1021,8 @@
 
         badge.className = 'badge ' + (news.stanceBadge || 'bg-secondary');
         badge.textContent = news.stanceLabel || news.stance || 'Nötr';
-        summary.textContent = news.summary || '';
+        const asOfLabel = news.asOfDateText ? ` (${news.asOfDateText})` : '';
+        summary.textContent = (news.summary || '') + asOfLabel;
 
         if (upcoming) {
             if (news.hasUpcomingEvent && news.upcomingEventNote) {
@@ -900,6 +1041,20 @@
             const gb = news.expectedGainBiasPercent ?? 0;
             bias.textContent =
                 `Oran bias · skor ${sb >= 0 ? '+' : ''}${sb} · isabet ${hb >= 0 ? '+' : ''}${hb} puan · tahmini % ${gb >= 0 ? '+' : ''}${gb}`;
+        }
+
+        if (scenarios) {
+            const notes = Array.isArray(news.scenarioNotes) ? news.scenarioNotes : [];
+            scenarios.innerHTML = notes.length
+                ? `<div class="macro-scenario-box"><div class="macro-scenario-title">Senaryo (Trump / enflasyon / Erdoğan)</div><ul class="mb-0">${notes.map((n) => `<li>${escapeHtml(n)}</li>`).join('')}</ul></div>`
+                : '';
+        }
+
+        if (stockImpacts) {
+            const notes = Array.isArray(news.stockImpactNotes) ? news.stockImpactNotes : [];
+            stockImpacts.innerHTML = notes.length
+                ? `<div class="macro-impact-box"><div class="macro-scenario-title">Hisselere olası etki</div><ul class="mb-0">${notes.map((n) => `<li>${escapeHtml(n)}</li>`).join('')}</ul></div>`
+                : '';
         }
 
         const headlines = Array.isArray(news.headlines) ? news.headlines : [];
@@ -1097,6 +1252,7 @@
         }
 
         const isToday = horizonMode === 'today';
+        const showOutcome = isPastControl() || !!data.showPredictionOutcome;
         const signalOf = (row) => {
             if (isToday) {
                 return {
@@ -1119,6 +1275,11 @@
         };
 
         const orderedRows = [...rows].sort((a, b) => {
+            if (showOutcome) {
+                const oa = a.predictionOutcome === 'hit' ? 0 : a.predictionOutcome === 'miss' ? 1 : 2;
+                const ob = b.predictionOutcome === 'hit' ? 0 : b.predictionOutcome === 'miss' ? 1 : 2;
+                if (oa !== ob) return oa - ob;
+            }
             const ra = signalRank(signalOf(a).text);
             const rb = signalRank(signalOf(b).text);
             if (ra !== rb) return ra - rb;
@@ -1135,7 +1296,7 @@
                             <th class="text-end">Anlık</th>
                             <th class="text-end">Gün %</th>
                             <th class="text-center">${isToday ? 'Bugün' : 'Sinyal'}</th>
-                            <th class="text-center">Tahmini / isabet</th>
+                            <th class="text-center">${showOutcome ? 'Tahmin sonucu' : 'Tahmini / isabet'}</th>
                             <th class="text-center">${isToday ? 'Not' : 'Alış'}</th>
                             <th class="text-center">${isToday ? '—' : 'Satış'}</th>
                         </tr>
@@ -1158,12 +1319,14 @@
                             const inPlan = !!(row.inDailyPlan || row.inOpportunityPlan);
                             const buyAt = inPlan ? (row.planBuyAt || '10:15') : '—';
                             const sellAt = inPlan ? (row.planSellAt || '—') : '—';
-                            const metrics = (row.expectedGainText || row.hitRateText)
-                                ? `<span class="katilim-metrics">
-                                       <span class="katilim-gain">${row.expectedGainText || '—'}</span>
-                                       <span class="katilim-hit">isabet ${row.hitRateText || '—'}</span>
-                                   </span>`
-                                : '<span class="text-muted">—</span>';
+                            const metrics = showOutcome
+                                ? outcomeBadgeHtml(row.predictionOutcome, row.predictionOutcomeText)
+                                : ((row.expectedGainText || row.hitRateText)
+                                    ? `<span class="katilim-metrics">
+                                           <span class="katilim-gain">${row.expectedGainText || '—'}</span>
+                                           <span class="katilim-hit">isabet ${row.hitRateText || '—'}</span>
+                                       </span>`
+                                    : '<span class="text-muted">—</span>');
 
                             const col6 = isToday
                                 ? `<span class="small text-muted">${(sig.text || '').includes('Sat') ? 'Bugün çık' : (sig.text || '').includes('Al') ? 'Bugün işlem' : 'İzle'}</span>`
@@ -1176,8 +1339,10 @@
                                     ? `<span class="katilim-time sell">${sellAt}</span>`
                                     : '<span class="text-muted">—</span>');
 
+                            const rowOutcome = showOutcome ? outcomeRowClass(row.predictionOutcome) : '';
+
                             return `
-                            <tr class="${tone}">
+                            <tr class="${tone} ${rowOutcome}">
                                 <td>
                                     <a class="fw-bold text-decoration-none text-reset" href="/Stocks/Details/${row.symbol}">${row.symbol}</a>
                                     <div class="small opacity-75">${row.name || ''}</div>
@@ -1186,7 +1351,11 @@
                                 <td class="text-end fw-semibold">${formatNumber(row.close, 2)}</td>
                                 <td class="text-end fw-semibold ${chClass}">${chText}</td>
                                 <td class="text-center">
-                                    <span class="badge ${badgeClass}">${sig.text || 'Bekle'}</span>
+                                    ${signalWhyBadge(
+                                        badgeClass,
+                                        sig.text || 'Bekle',
+                                        `${row.symbol} · neden ${sig.text || 'Bekle'}?`,
+                                        buildWhyPopup(row))}
                                 </td>
                                 <td class="text-center">${metrics}</td>
                                 <td class="text-center">${col6}</td>
@@ -1196,6 +1365,7 @@
                     </tbody>
                 </table>
             </div>`;
+        wireWhyPopups(container);
     }
 
     function applyDashboardData(data) {
@@ -1310,7 +1480,7 @@
             }
 
             const controller = new AbortController();
-            const abortTimer = setTimeout(() => controller.abort(), 12000);
+            const abortTimer = setTimeout(() => controller.abort(), 55000);
             const response = await fetch(buildApiUrl(false), {
                 headers: { Accept: 'application/json' },
                 signal: controller.signal
@@ -1334,8 +1504,8 @@
                 }
                 isRefreshing = false;
                 if (pendingPollTimer) clearTimeout(pendingPollTimer);
-                if (pendingPollAttempts <= 40) {
-                    pendingPollTimer = setTimeout(() => refreshDashboard(true), 1200);
+                if (pendingPollAttempts <= 60) {
+                    pendingPollTimer = setTimeout(() => refreshDashboard(true), 1500);
                 } else {
                     setLoading(false);
                     setStatus('Zaman aşımı', 'danger');
@@ -1365,7 +1535,7 @@
             console.error('Dashboard yükleme hatası:', error);
             setLoading(false);
             const msg = error && error.name === 'AbortError'
-                ? 'İstek zaman aşımı. Yenile’ye basın.'
+                ? 'İstek 55sn’de bitmedi. Yenile’ye basın.'
                 : 'Panel verisi yüklenemedi. Yenile’ye basın.';
             setStatus('Yükleme hatası', 'danger');
             if (errorBanner) {
@@ -1428,7 +1598,11 @@
             try {
                 const controller = new AbortController();
                 const t = setTimeout(() => controller.abort(), 12000);
-                const response = await fetch('/api/dashboard/macro-news', {
+                const asOf = selectedAsOf || (document.getElementById('horizonModeSelect') || {}).value || '';
+                const url = asOf
+                    ? `/api/dashboard/macro-news?asOf=${encodeURIComponent(asOf)}`
+                    : '/api/dashboard/macro-news';
+                const response = await fetch(url, {
                     headers: { Accept: 'application/json' },
                     signal: controller.signal
                 });
@@ -1498,26 +1672,38 @@
 
     const horizonSelect = document.getElementById('horizonModeSelect');
     if (horizonSelect) {
-        horizonSelect.value = horizonMode;
-        horizonSelect.addEventListener('change', () => {
-            const next = horizonSelect.value === 'today' ? 'today' : 'tomorrow';
-            horizonMode = next;
-            try { localStorage.setItem('analyzer-horizon-mode', horizonMode); } catch { /* ignore */ }
-            if (lastDashboardData) {
-                applyHorizonMode(lastDashboardData);
-                renderTodayPlan(lastDashboardData);
-                renderParticipationBoard(lastDashboardData);
-                renderTable(lastDashboardData.stocks, horizonMode === 'today' || !!lastDashboardData.showTodaySignalColumn);
-                const buyEl = document.getElementById('statBuyCount');
-                if (buyEl && horizonMode === 'today') {
-                    buyEl.textContent = String((lastDashboardData.sameDayBuyCandidates || []).length);
-                } else if (buyEl && lastDashboardData.strongBuyOrBuyCount != null) {
-                    const planBuys = (lastDashboardData.dailyTradePlan && lastDashboardData.dailyTradePlan.buys) || [];
-                    const opp = (lastDashboardData.dailyTradePlan && lastDashboardData.dailyTradePlan.opportunityBuys) || [];
-                    buyEl.textContent = String(planBuys.length + opp.length || lastDashboardData.strongBuyOrBuyCount || 0);
-                }
+        try {
+            const savedAsOf = localStorage.getItem('analyzer-control-asof');
+            if (savedAsOf && [...horizonSelect.options].some((o) => o.value === savedAsOf)) {
+                horizonSelect.value = savedAsOf;
+            } else {
+                const preferredKind = config.isSessionOpen ? 'today' : 'forward';
+                const pref = [...horizonSelect.options].find((o) => o.getAttribute('data-kind') === preferredKind);
+                if (pref) horizonSelect.value = pref.value;
             }
+        } catch {
+            const preferredKind = config.isSessionOpen ? 'today' : 'forward';
+            const pref = [...horizonSelect.options].find((o) => o.getAttribute('data-kind') === preferredKind);
+            if (pref) horizonSelect.value = pref.value;
+        }
+
+        syncHorizonFromControl();
+
+        horizonSelect.addEventListener('change', () => {
+            syncHorizonFromControl();
+            try { localStorage.setItem('analyzer-control-asof', selectedAsOf); } catch { /* ignore */ }
+            resetMacroNewsUi();
+            hasLoadedOnce = false;
+            const gate = document.getElementById('allStocksLazyGate');
+            const wrap = document.getElementById('allStocksTableWrap');
+            if (gate) gate.classList.remove('d-none');
+            if (wrap) wrap.classList.add('d-none');
+            const loadBtn = document.getElementById('loadAllStocksBtn');
+            if (loadBtn) loadBtn.disabled = false;
+            refreshDashboard(true);
         });
+    } else {
+        syncHorizonFromControl();
     }
 
     document.addEventListener('visibilitychange', () => {
@@ -1527,6 +1713,7 @@
     });
 
     // Kritik: sayfa acilir acilmaz veriyi cek (interval bekleme!)
+    applyHorizonMode(null);
     if (deferLoad || liveEnabled) {
         setLoading(true);
         refreshDashboard(true);

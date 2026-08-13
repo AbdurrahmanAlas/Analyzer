@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Analyzer.Application;
 using Analyzer.Application.Interfaces;
 using Analyzer.Application.Models;
 using Microsoft.Extensions.Caching.Memory;
@@ -7,8 +8,8 @@ namespace Analyzer.Services;
 
 public sealed class DashboardLiveService : IDashboardLiveService
 {
-    private const string CacheKeyKatilim = "live-dashboard-v45-katilim-fast";
-    private const string CacheKeyAll = "live-dashboard-v45-all-stocks";
+    private const string CacheKeyKatilim = "live-dashboard-v53-control";
+    private const string CacheKeyAll = "live-dashboard-v53-all-stocks";
 
     private static readonly SemaphoreSlim KatilimLock = new(1, 1);
     private static readonly SemaphoreSlim AllStocksLock = new(1, 1);
@@ -40,35 +41,121 @@ public sealed class DashboardLiveService : IDashboardLiveService
             "dashboard-cache");
     }
 
-    public Task<(StockAnalysisDashboard Dashboard, bool FromCache, bool IsPending)> GetDashboardAsync(
+    public async Task<(StockAnalysisDashboard Dashboard, bool FromCache, bool IsPending)> GetDashboardAsync(
         CancellationToken cancellationToken = default,
-        bool includeAllStocks = false)
+        bool includeAllStocks = false,
+        DateTime? asOfDate = null)
     {
         var cacheSeconds = Math.Clamp(_configuration.GetValue("LiveRefresh:CacheSeconds", 180), 30, 600);
-        var cacheKey = includeAllStocks ? CacheKeyAll : CacheKeyKatilim;
+        var session = BistMarketHours.GetControlDateOptions().First(o => o.Kind == "today").Date;
+        var selected = asOfDate?.Date ?? session;
+        var isPast = selected < session;
+        var analyzeAsOf = isPast ? selected : (DateTime?)null;
+
+        var cacheKey = includeAllStocks
+            ? (isPast ? $"{CacheKeyAll}-asof-{selected:yyyyMMdd}" : CacheKeyAll)
+            : (isPast ? $"{CacheKeyKatilim}-asof-{selected:yyyyMMdd}" : CacheKeyKatilim);
         var refreshLock = includeAllStocks ? AllStocksLock : KatilimLock;
-        var diskPath = Path.Combine(_diskDir, includeAllStocks ? "all-v45.json" : "katilim-v45.json");
+        var diskPath = Path.Combine(
+            _diskDir,
+            includeAllStocks
+                ? (isPast ? $"all-v53-{selected:yyyyMMdd}.json" : "all-v53.json")
+                : (isPast ? $"katilim-v53-{selected:yyyyMMdd}.json" : "katilim-v53.json"));
 
-        if (_cache.TryGetValue(cacheKey, out StockAnalysisDashboard? cached) &&
-            cached is not null &&
-            cached.Results.Count > 0)
+        if (TryGetCached(cacheKey, out var cached))
         {
-            return Task.FromResult((cached, true, false));
+            return (cached!, true, false);
         }
 
-        var disk = TryReadDisk(diskPath);
-        if (disk is not null && disk.Results.Count > 0)
+        if (!isPast)
         {
-            _cache.Set(cacheKey, disk, TimeSpan.FromSeconds(cacheSeconds));
-            // Arka planda taze veri (HTTP'yi bekletme)
-            KickBackgroundRefresh(includeAllStocks, cacheKey, diskPath, cacheSeconds, refreshLock);
-            return Task.FromResult((disk, true, false));
+            var disk = TryReadDisk(diskPath);
+            if (disk is not null && disk.Results.Count > 0)
+            {
+                _cache.Set(cacheKey, disk, TimeSpan.FromSeconds(cacheSeconds));
+                KickBackgroundRefresh(includeAllStocks, cacheKey, diskPath, cacheSeconds, refreshLock, analyzeAsOf);
+                return (disk, true, false);
+            }
         }
 
-        // Cache yok → hemen pending dön, analiz arka planda
-        KickBackgroundRefresh(includeAllStocks, cacheKey, diskPath, cacheSeconds, refreshLock);
+        var lockTaken = await refreshLock.WaitAsync(TimeSpan.FromSeconds(45), cancellationToken);
+        if (!lockTaken)
+        {
+            if (TryGetCached(cacheKey, out cached))
+            {
+                return (cached!, true, false);
+            }
 
-        return Task.FromResult((EmptyPendingDashboard(), false, true));
+            _logger.LogWarning("Dashboard kilit zaman asimi.");
+            return (EmptyPendingDashboard(), false, false);
+        }
+
+        try
+        {
+            if (TryGetCached(cacheKey, out cached))
+            {
+                return (cached!, true, false);
+            }
+
+            using var scope = _scopeFactory.CreateScope();
+            var analysis = scope.ServiceProvider.GetRequiredService<IStockAnalysisService>();
+
+            using var analyzeCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            analyzeCts.CancelAfter(TimeSpan.FromSeconds(includeAllStocks ? 55 : 40));
+
+            StockAnalysisDashboard dashboard;
+            try
+            {
+                dashboard = await analysis.AnalyzeAsync(
+                    analyzeCts.Token,
+                    participationOnly: !includeAllStocks,
+                    asOfDate: analyzeAsOf);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                _logger.LogWarning("Dashboard analizi zaman asimina ugradi — bos panel.");
+                return (EmptyPendingDashboard(), false, false);
+            }
+
+            dashboard.AnalyzedAt = DateTime.Now;
+            dashboard.MacroNews = PendingNewsPlaceholder();
+
+            if (dashboard.Results.Count > 0)
+            {
+                _cache.Set(cacheKey, dashboard, TimeSpan.FromSeconds(cacheSeconds));
+                TryWriteDisk(diskPath, dashboard);
+            }
+
+            return (dashboard, false, false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Dashboard analizi basarisiz.");
+            if (TryGetCached(cacheKey, out cached))
+            {
+                return (cached!, true, false);
+            }
+
+            return (EmptyPendingDashboard(), false, false);
+        }
+        finally
+        {
+            refreshLock.Release();
+        }
+    }
+
+    private bool TryGetCached(string cacheKey, out StockAnalysisDashboard? cached)
+    {
+        if (_cache.TryGetValue(cacheKey, out StockAnalysisDashboard? hit) &&
+            hit is not null &&
+            hit.Results.Count > 0)
+        {
+            cached = hit;
+            return true;
+        }
+
+        cached = null;
+        return false;
     }
 
     private void KickBackgroundRefresh(
@@ -76,41 +163,36 @@ public sealed class DashboardLiveService : IDashboardLiveService
         string cacheKey,
         string diskPath,
         int cacheSeconds,
-        SemaphoreSlim refreshLock)
+        SemaphoreSlim refreshLock,
+        DateTime? analyzeAsOf)
     {
         _ = Task.Run(async () =>
         {
             if (!await refreshLock.WaitAsync(0))
             {
-                return; // zaten çalışıyor
+                return;
             }
 
             try
             {
                 using var scope = _scopeFactory.CreateScope();
                 var analysis = scope.ServiceProvider.GetRequiredService<IStockAnalysisService>();
-
-                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(includeAllStocks ? 50 : 18));
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(includeAllStocks ? 55 : 40));
                 var dashboard = await analysis.AnalyzeAsync(
                     cts.Token,
-                    participationOnly: !includeAllStocks);
-
+                    participationOnly: !includeAllStocks,
+                    asOfDate: analyzeAsOf);
                 dashboard.AnalyzedAt = DateTime.Now;
                 dashboard.MacroNews = PendingNewsPlaceholder();
-
                 if (dashboard.Results.Count > 0)
                 {
                     _cache.Set(cacheKey, dashboard, TimeSpan.FromSeconds(cacheSeconds));
                     TryWriteDisk(diskPath, dashboard);
-                    _logger.LogInformation(
-                        "Dashboard arka plan analizi tamam ({Count} hisse, all={All}).",
-                        dashboard.Results.Count,
-                        includeAllStocks);
                 }
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Dashboard arka plan analizi basarisiz.");
+                _logger.LogDebug(ex, "Arka plan yenileme atlandi.");
             }
             finally
             {

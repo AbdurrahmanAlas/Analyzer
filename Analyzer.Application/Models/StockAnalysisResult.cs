@@ -71,6 +71,13 @@ public sealed class StockAnalysisResult
 
     public string SameDaySummary { get; set; } = string.Empty;
 
+    /// <summary>hit | miss | pending | na</summary>
+    public string PredictionOutcome { get; set; } = "na";
+
+    public string PredictionOutcomeText { get; set; } = string.Empty;
+
+    public decimal? OutcomeReturnPercent { get; set; }
+
     /// <summary>Aynı gün Al kurulumu geçmiş isabet % (hedef ≥+0.8).</summary>
     public decimal SameDayHitRatePercent { get; set; }
 

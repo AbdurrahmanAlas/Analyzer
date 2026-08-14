@@ -35,30 +35,22 @@
         <div class="card-body py-3">
             <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-2">
                 <div>
-                    <h2 class="h6 mb-1">Anlık katılım Al</h2>
+                    <h2 class="h6 mb-1">Anlık katılım — Al / Sat</h2>
                     <p class="small text-muted mb-0" id="instantBuyModeHint">
-                        Seans açılınca katılım uygun Güçlü Al / Al hisseleri burada.
+                        Yeşil satır = al. Kırmızı satır = sat şimdi. Sat sınırı = o %'den sonra genelde düşer.
                     </p>
                 </div>
                 <div class="text-end">
                     <div class="instant-buy-verdict" id="instantBuyVerdict">—</div>
                     <div class="small text-muted" id="instantBuyUpdatedAt"></div>
-                </div>
-            </div>
-            <div class="row g-2 align-items-end">
-                <div class="col-md-8">
-                    <label class="form-label small text-muted mb-1" for="instantBuySelect">Hisse seç</label>
-                    <select class="form-select form-select-sm" id="instantBuySelect" disabled>
-                        <option value="">Yükleniyor…</option>
-                    </select>
-                </div>
-                <div class="col-md-4">
-                    <button type="button" class="btn btn-sm btn-outline-primary w-100" id="instantBuyRefreshBtn">
-                        Anlık tara
+                    <button type="button" class="btn btn-sm btn-primary mt-2" id="instantBuyRefreshBtn">
+                        Analizi yenile
                     </button>
                 </div>
             </div>
-            <div class="instant-buy-detail mt-2 d-none" id="instantBuyDetail"></div>
+            <div id="instantBuyTable">
+                <div class="alert alert-light mb-0">Yükleniyor…</div>
+            </div>
             <p class="small text-muted mb-0 mt-2" id="instantBuyFootnote">
                 Yatırım tavsiyesi değildir. Zarar edebilirsin.
             </p>
@@ -141,24 +133,6 @@
     </div>
 </form>
 
-@* Bugün modu *@
-<section class="mb-4 mode-today d-none" id="todayPlanSection">
-    <div class="card katilim-plan-card shadow-sm border-0">
-        <div class="card-body">
-            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-                <h2 class="h5 mb-0">Bugün katılım tablosu</h2>
-                <span class="badge bg-success" id="todayPlanBadge">Al ≥%60</span>
-            </div>
-            <p class="small text-muted mb-3" id="todayPlanNote">
-                <strong class="text-body">Gün %</strong> = bugünkü seans değişimi (+ yeşil / − kırmızı). Al/Sat sinyali fiyat büyüklüğünden bağımsızdır — 346 TL ile −%1 Sat, 45 TL ile +%2 Güçlü Al olabilir.
-            </p>
-            <div id="todayPlanTable">
-                <div class="alert alert-light mb-0">Yükleniyor…</div>
-            </div>
-        </div>
-    </div>
-</section>
-
 @* Yarın modu *@
 <section class="mb-4 mode-tomorrow" id="dailyTradePlanSection">
     <div class="card katilim-plan-card shadow-sm border-0">
@@ -203,11 +177,11 @@
     <div class="card katilim-board-card shadow-sm border-0">
         <div class="card-body">
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
-                <h2 class="h5 mb-0" id="participationBoardTitle">Katılım panosu</h2>
+                <h2 class="h5 mb-0" id="participationBoardTitle">Katılım tablosu</h2>
                 <span class="badge katilim-pill">XKTUM</span>
             </div>
             <p class="small text-muted mb-3" id="participationBoardNote">
-                Tek katılım özeti. Alış/Satış saati yoksa alma.
+                Tek katılım tablosu. <strong>Sat sınırı</strong> = o %'den sonra genelde düşer. Garanti değil.
             </p>
             <div id="participationBoardTable">
                 <div class="alert alert-light mb-0">Yükleniyor…</div>

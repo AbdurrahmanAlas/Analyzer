@@ -233,7 +233,12 @@ public static class LiveDashboardMapper
             SessionDayChangePercent = stock.SessionDayChangePercent,
             PredictionOutcome = stock.PredictionOutcome,
             PredictionOutcomeText = stock.PredictionOutcomeText,
-            OutcomeReturnPercent = stock.OutcomeReturnPercent
+            OutcomeReturnPercent = stock.OutcomeReturnPercent,
+            ProfitChainZone = stock.ProfitChainZone,
+            ProfitChainLabel = stock.ProfitChainLabel,
+            ProfitChainSummary = stock.ProfitChainSummary,
+            ProfitChainTypicalPeakPercent = stock.ProfitChainTypicalPeakPercent,
+            ProfitChainSuggestSell = stock.ProfitChainSuggestSell
         };
     }
 }

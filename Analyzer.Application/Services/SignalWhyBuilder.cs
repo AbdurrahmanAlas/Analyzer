@@ -121,9 +121,18 @@ public static class SignalWhyBuilder
             lines.Add($"Gün %: {(day >= 0 ? "+" : "")}{day.ToString("N2", tr)}");
         }
 
+        if (!string.IsNullOrWhiteSpace(stock.ProfitChainLabel))
+        {
+            lines.Add("Kâr zinciri: " + stock.ProfitChainLabel);
+            if (!string.IsNullOrWhiteSpace(stock.ProfitChainSummary))
+            {
+                lines.Add("• " + Trim(stock.ProfitChainSummary, 140));
+            }
+        }
+
         lines.Add("⚠ Garanti yok · yanlış olabilir · zararı göze almadan alma.");
 
-        return lines.Take(16).ToList();
+        return lines.Take(18).ToList();
     }
 
     private static string ExplainSameDayLabel(string label)

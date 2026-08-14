@@ -44,4 +44,25 @@ public sealed class InstantBuyItem
     public string? BuyAt { get; set; }
 
     public string? SellAt { get; set; }
+
+    /// <summary>Analiz barı bugünün seansı mı? Değilse dünkü kapanış.</summary>
+    public bool IsTodayBar { get; set; }
+
+    public string ProfitChainZone { get; set; } = string.Empty;
+
+    public string ProfitChainLabel { get; set; } = string.Empty;
+
+    public string ProfitChainSummary { get; set; } = string.Empty;
+
+    public bool ProfitChainSuggestSell { get; set; }
+
+    public decimal ProfitChainTypicalPeakPercent { get; set; }
+
+    public decimal ProfitChainRemainingToPeakPercent { get; set; }
+
+    /// <summary>AL · SAT ŞİMDİ · SAT YAKIN</summary>
+    public string ActionText { get; set; } = "İzle";
+
+    /// <summary>Tabloda sat sınırı — örn. +%3,9 sonrası düşer, daha yükselmez</summary>
+    public string PeakHint { get; set; } = "—";
 }

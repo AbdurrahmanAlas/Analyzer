@@ -236,4 +236,14 @@ public sealed class LiveStockRow
     public string PredictionOutcomeText { get; set; } = string.Empty;
 
     public decimal? OutcomeReturnPercent { get; set; }
+
+    public string ProfitChainZone { get; set; } = string.Empty;
+
+    public string ProfitChainLabel { get; set; } = string.Empty;
+
+    public string ProfitChainSummary { get; set; } = string.Empty;
+
+    public decimal ProfitChainTypicalPeakPercent { get; set; }
+
+    public bool ProfitChainSuggestSell { get; set; }
 }

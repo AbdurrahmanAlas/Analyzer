@@ -133,4 +133,19 @@ public sealed class StockAnalysisResult
     public string OpportunitySummary { get; set; } = string.Empty;
 
     public IReadOnlyList<string> OpportunityReasons { get; set; } = Array.Empty<string>();
+
+    /// <summary>room | near | break | fade — kâr zinciri zirve bölgesi.</summary>
+    public string ProfitChainZone { get; set; } = string.Empty;
+
+    public string ProfitChainLabel { get; set; } = string.Empty;
+
+    public string ProfitChainSummary { get; set; } = string.Empty;
+
+    public decimal ProfitChainTypicalPeakPercent { get; set; }
+
+    public decimal ProfitChainFadeAfterPeakPercent { get; set; }
+
+    public int ProfitChainSampleCount { get; set; }
+
+    public bool ProfitChainSuggestSell { get; set; }
 }

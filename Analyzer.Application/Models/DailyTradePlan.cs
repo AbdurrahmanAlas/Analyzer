@@ -120,6 +120,20 @@ public sealed class ParticipationBoardRow
 
     public string PredictionOutcomeText { get; set; } = string.Empty;
 
+    public string ProfitChainZone { get; set; } = string.Empty;
+
+    public string ProfitChainLabel { get; set; } = string.Empty;
+
+    public string ProfitChainSummary { get; set; } = string.Empty;
+
+    public bool ProfitChainSuggestSell { get; set; }
+
+    public decimal ProfitChainTypicalPeakPercent { get; set; }
+
+    public string ActionText { get; set; } = string.Empty;
+
+    public string PeakHint { get; set; } = "—";
+
     /// <summary>Rozet üzerine gelince gösterilen gerekçe satırları.</summary>
     public IReadOnlyList<string> WhyLines { get; set; } = Array.Empty<string>();
 }

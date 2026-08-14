@@ -1,3 +1,4 @@
+using Analyzer.Application;
 using Analyzer.Application.Interfaces;
 using Analyzer.Application.MarketData;
 using Analyzer.Application.Models;
@@ -73,6 +74,13 @@ public sealed class InstantQuoteService : IInstantQuoteService
             var latest = prices[^1];
             var previous = prices[^2];
             if (latest.Close <= 0 || previous.Close <= 0)
+            {
+                return null;
+            }
+
+            // Seans açıkken dünkü kapanış yedek fiyat olarak basılmaz.
+            var sessionDate = BistMarketHours.GetSessionDate();
+            if (BistMarketHours.IsSessionOpen() && latest.Date.Date < sessionDate)
             {
                 return null;
             }

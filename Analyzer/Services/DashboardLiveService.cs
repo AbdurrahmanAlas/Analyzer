@@ -9,8 +9,8 @@ namespace Analyzer.Services;
 
 public sealed class DashboardLiveService : IDashboardLiveService
 {
-    private const string CacheKeyKatilim = "live-dashboard-v56-control";
-    private const string CacheKeyAll = "live-dashboard-v56-all-stocks";
+    private const string CacheKeyKatilim = "live-dashboard-v59-control";
+    private const string CacheKeyAll = "live-dashboard-v59-all-stocks";
     private const int ParticipationAnalyzeTimeoutSeconds = 58;
     private const int AllStocksAnalyzeTimeoutSeconds = 58;
 

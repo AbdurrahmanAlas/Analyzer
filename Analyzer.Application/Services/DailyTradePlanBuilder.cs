@@ -329,7 +329,7 @@ public static class DailyTradePlanBuilder
                     tone = "tone-neutral";
                 }
 
-                return new ParticipationBoardRow
+                var row = new ParticipationBoardRow
                 {
                     Symbol = r.Symbol,
                     Name = r.Name,
@@ -349,8 +349,15 @@ public static class DailyTradePlanBuilder
                     ToneClass = tone,
                     PredictionOutcome = r.PredictionOutcome,
                     PredictionOutcomeText = r.PredictionOutcomeText,
+                    ProfitChainZone = r.ProfitChainZone,
+                    ProfitChainLabel = r.ProfitChainLabel,
+                    ProfitChainSummary = r.ProfitChainSummary,
+                    ProfitChainSuggestSell = r.ProfitChainSuggestSell,
+                    ProfitChainTypicalPeakPercent = r.ProfitChainTypicalPeakPercent,
                     WhyLines = SignalWhyBuilder.Build(r, active, null)
                 };
+                FillBoardPeak(row, r);
+                return row;
             })
             // Güçlü Al → Al → Sat → Bekle/İzle → Güçlü Sat
             .OrderBy(r => GetSignalTextSortRank(
@@ -360,6 +367,63 @@ public static class DailyTradePlanBuilder
             .ThenByDescending(r => r.SessionDayChangePercent ?? -999m)
             .ThenBy(r => r.Symbol)
             .ToList();
+    }
+
+    private static void FillBoardPeak(ParticipationBoardRow row, StockAnalysisResult r)
+    {
+        var peak = r.ProfitChainTypicalPeakPercent;
+        var day = r.SessionDayChangePercent ?? 0m;
+        var remaining = Math.Max(0m, Math.Round(peak - day, 1));
+        var zone = r.ProfitChainZone ?? string.Empty;
+
+        if (!r.IsTodayBar)
+        {
+            row.ActionText = r.SameDayLabel;
+            row.PeakHint = peak > 0
+                ? $"+%{peak:N1} sat sınırı (canlı bar bekleniyor)"
+                : "—";
+            if (r.SameDayRecommendation is SignalRecommendation.Buy or SignalRecommendation.StrongBuy)
+            {
+                row.ActionText = "AL";
+                row.PeakHint = peak > 0
+                    ? $"+%{peak:N1}'e kadar yer var — sonra sat"
+                    : "Sat saatinde çık";
+            }
+            return;
+        }
+
+        if (r.ProfitChainSuggestSell || zone is "break" or "fade")
+        {
+            row.ActionText = "SAT ŞİMDİ";
+            row.PeakHint = peak > 0
+                ? $"+%{peak:N1} sonrası düşer — daha yükselmez"
+                : "Zirve bölgesi — sat";
+            row.ToneClass = "tone-down";
+            return;
+        }
+
+        if (zone == "near")
+        {
+            row.ActionText = "SAT YAKIN";
+            row.PeakHint = peak > 0
+                ? $"Zirve +%{peak:N1} · az kaldı, orada sat"
+                : "Zirveye yaklaştı";
+            return;
+        }
+
+        if (r.SameDayRecommendation is SignalRecommendation.Buy or SignalRecommendation.StrongBuy)
+        {
+            row.ActionText = r.SameDayRecommendation == SignalRecommendation.StrongBuy ? "AL" : "AL";
+            row.PeakHint = peak > 0 && remaining > 0
+                ? $"+%{peak:N1}'e kadar yer var — sonra sat"
+                : (peak > 0 ? $"+%{peak:N1} sat sınırı" : "Sat saatinde çık");
+            return;
+        }
+
+        row.ActionText = r.SameDayLabel;
+        row.PeakHint = peak > 0
+            ? $"+%{peak:N1} sat sınırı"
+            : "—";
     }
 
     /// <summary>Güçlü Al → Al → Sat → Bekle → Güçlü Sat</summary>

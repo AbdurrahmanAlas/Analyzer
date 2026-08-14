@@ -238,6 +238,13 @@ public sealed class StockAnalysisService : IStockAnalysisService
             sessionDayChangePercent,
             participationCompliance.IsCompliant);
 
+        var profitChain = ProfitChainAdvisor.Evaluate(
+            prices,
+            previousClose,
+            sessionDayChangePercent,
+            isTodayBar);
+        ApplyProfitChainSell(ref sameDayRec, ref sameDayLabel, ref sameDaySummary, profitChain);
+
         // QUALITY_V46: aynı gün sinyalini fırsat/surge ile şişirme — sadece SameDayExitAdvisor + yeşil gün fırsat.
 
         return new StockAnalysisResult
@@ -299,7 +306,14 @@ public sealed class StockAnalysisService : IStockAnalysisService
             OpportunityHitRatePercent = opportunity.HistoricalHitRatePercent,
             OpportunitySampleCount = opportunity.HistoricalSampleCount,
             OpportunitySummary = opportunity.Summary,
-            OpportunityReasons = opportunity.Reasons
+            OpportunityReasons = opportunity.Reasons,
+            ProfitChainZone = profitChain.Zone,
+            ProfitChainLabel = profitChain.Label,
+            ProfitChainSummary = profitChain.Summary,
+            ProfitChainTypicalPeakPercent = profitChain.TypicalPeakPercent,
+            ProfitChainFadeAfterPeakPercent = profitChain.FadeAfterPeakPercent,
+            ProfitChainSampleCount = profitChain.SampleCount,
+            ProfitChainSuggestSell = profitChain.SuggestSell
         };
     }
 
@@ -353,6 +367,17 @@ public sealed class StockAnalysisService : IStockAnalysisService
                     $"Aşırı uzama · gün +%{day:N1} > %{SameDayExitAdvisor.MaxStrongCloseDayPercent:N1} → Bekle.";
             }
 
+            if (r.ProfitChainSuggestSell
+                && r.SameDayRecommendation is SignalRecommendation.Buy
+                    or SignalRecommendation.StrongBuy)
+            {
+                r.SameDayRecommendation = SignalRecommendation.Sell;
+                r.SameDayLabel = "Sat";
+                r.SameDaySummary = string.IsNullOrWhiteSpace(r.ProfitChainSummary)
+                    ? r.SameDaySummary
+                    : r.ProfitChainSummary;
+            }
+
             // Sahte FORCE_AL etiketlerini temizle
             if (r.SameDaySummary.Contains("FORCE_AL", StringComparison.OrdinalIgnoreCase)
                 && r.SameDayRecommendation is SignalRecommendation.Buy
@@ -373,6 +398,29 @@ public sealed class StockAnalysisService : IStockAnalysisService
             if (score != 0) return score;
             return string.Compare(a.Symbol, b.Symbol, StringComparison.Ordinal);
         });
+    }
+
+    private static void ApplyProfitChainSell(
+        ref SignalRecommendation sameDayRec,
+        ref string sameDayLabel,
+        ref string sameDaySummary,
+        ProfitChainAdvisor.Result chain)
+    {
+        if (!chain.SuggestSell)
+        {
+            return;
+        }
+
+        if (sameDayRec is SignalRecommendation.StrongSell)
+        {
+            return;
+        }
+
+        sameDayRec = SignalRecommendation.Sell;
+        sameDayLabel = "Sat";
+        sameDaySummary = string.IsNullOrWhiteSpace(sameDaySummary)
+            ? chain.Summary
+            : $"{chain.Summary} · önceki: {sameDaySummary}";
     }
 
     /// <summary>

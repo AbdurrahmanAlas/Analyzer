@@ -88,4 +88,10 @@ public static class BistParticipationComplianceCatalog
 
     public static bool IsCompliant(string symbol) =>
         GetStatus(symbol) == ParticipationComplianceStatus.Compliant;
+
+    /// <summary>XKTUM katılım evrenindeki takip hissesi sayısı.</summary>
+    public static int TrackedCompliantCount => CompliantInTrackedUniverse.Count;
+
+    /// <summary>Katılım paneli tam sayılması için minimum yüklenmiş hisse (API kaçırması toleransı).</summary>
+    public static int MinimumLoadedCount => Math.Max(18, (int)Math.Ceiling(TrackedCompliantCount * 0.72));
 }

@@ -335,6 +335,81 @@ main {
   font-weight: 800;
 }
 
+/* Gün % — seans değişimi (sinyalden bağımsız) */
+.day-pct-pill {
+  display: inline-block;
+  min-width: 4.25rem;
+  padding: 0.24rem 0.58rem;
+  border-radius: 999px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.84rem;
+  letter-spacing: 0.02em;
+  text-align: center;
+  line-height: 1.2;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+
+.day-pct-pill--lg {
+  font-size: 0.96rem;
+  padding: 0.32rem 0.68rem;
+  min-width: 4.75rem;
+}
+
+.day-pct-pill--up {
+  color: #065f46;
+  background: #d1fae5;
+  border-color: #6ee7b7;
+  box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.12);
+}
+
+.day-pct-pill--down {
+  color: #991b1b;
+  background: #fee2e2;
+  border-color: #fca5a5;
+  box-shadow: 0 0 0 1px rgba(239, 68, 68, 0.1);
+}
+
+.day-pct-pill--flat {
+  color: #475569;
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+}
+
+.day-pct-pill--empty {
+  color: #94a3b8;
+  background: transparent;
+  border-color: #e2e8f0;
+  font-weight: 600;
+}
+
+.day-pct-col {
+  min-width: 5.5rem;
+}
+
+.day-pct-header {
+  cursor: help;
+  white-space: nowrap;
+  font-weight: 800;
+}
+
+.day-pct-header-hint {
+  opacity: 0.55;
+  font-size: 0.72em;
+}
+
+.katilim-plan-table thead th.day-pct-col,
+.stocks-table thead th.day-pct-col,
+.katilim-board-table thead th.day-pct-col {
+  background: linear-gradient(180deg, #f8fafc 0%, #eef2ff 100%);
+  color: #1e3a8a;
+}
+
+.instant-buy-daypct .day-pct-pill--lg {
+  font-size: 1rem;
+}
+
 .katilim-plan-foot {
   color: #64748b;
 }
@@ -815,4 +890,36 @@ tr:nth-last-child(-n+3) .why-popup::after {
   bottom: 100%;
   border-top-color: transparent;
   border-bottom-color: #0f172a;
+}
+
+/* Anlık katılım Al */
+.instant-buy-card {
+  border-left: 4px solid #198754;
+  background: linear-gradient(135deg, #ffffff 0%, #f0fdf4 100%);
+}
+
+.instant-buy-verdict {
+  font-size: 1.15rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+}
+
+.instant-buy-verdict.is-strong-buy {
+  color: #146c43;
+}
+
+.instant-buy-verdict.is-buy {
+  color: #0d6efd;
+}
+
+.instant-buy-verdict.is-wait {
+  color: #6c757d;
+}
+
+.instant-buy-detail {
+  padding: 0.65rem 0.75rem;
+  border-radius: 10px;
+  background: #fff;
+  border: 1px solid #dcefe3;
 }

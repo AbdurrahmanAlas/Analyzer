@@ -9,5 +9,6 @@ public interface IDashboardLiveService
     Task<(StockAnalysisDashboard Dashboard, bool FromCache, bool IsPending)> GetDashboardAsync(
         CancellationToken cancellationToken = default,
         bool includeAllStocks = false,
-        DateTime? asOfDate = null);
+        DateTime? asOfDate = null,
+        bool forceRefresh = false);
 }

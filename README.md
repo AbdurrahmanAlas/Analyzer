@@ -1,4 +1,4 @@
-# Analyzer - BIST Teknik Analiz
+# Analiz
 
 Karar destek paneli. **Yatırım tavsiyesi değildir.**
 

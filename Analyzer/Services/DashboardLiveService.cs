@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Analyzer.Application;
 using Analyzer.Application.Interfaces;
+using Analyzer.Application.MarketData;
 using Analyzer.Application.Models;
 using Microsoft.Extensions.Caching.Memory;
 
@@ -8,8 +9,10 @@ namespace Analyzer.Services;
 
 public sealed class DashboardLiveService : IDashboardLiveService
 {
-    private const string CacheKeyKatilim = "live-dashboard-v53-control";
-    private const string CacheKeyAll = "live-dashboard-v53-all-stocks";
+    private const string CacheKeyKatilim = "live-dashboard-v56-control";
+    private const string CacheKeyAll = "live-dashboard-v56-all-stocks";
+    private const int ParticipationAnalyzeTimeoutSeconds = 58;
+    private const int AllStocksAnalyzeTimeoutSeconds = 58;
 
     private static readonly SemaphoreSlim KatilimLock = new(1, 1);
     private static readonly SemaphoreSlim AllStocksLock = new(1, 1);
@@ -44,7 +47,8 @@ public sealed class DashboardLiveService : IDashboardLiveService
     public async Task<(StockAnalysisDashboard Dashboard, bool FromCache, bool IsPending)> GetDashboardAsync(
         CancellationToken cancellationToken = default,
         bool includeAllStocks = false,
-        DateTime? asOfDate = null)
+        DateTime? asOfDate = null,
+        bool forceRefresh = false)
     {
         var cacheSeconds = Math.Clamp(_configuration.GetValue("LiveRefresh:CacheSeconds", 180), 30, 600);
         var session = BistMarketHours.GetControlDateOptions().First(o => o.Kind == "today").Date;
@@ -59,18 +63,24 @@ public sealed class DashboardLiveService : IDashboardLiveService
         var diskPath = Path.Combine(
             _diskDir,
             includeAllStocks
-                ? (isPast ? $"all-v53-{selected:yyyyMMdd}.json" : "all-v53.json")
-                : (isPast ? $"katilim-v53-{selected:yyyyMMdd}.json" : "katilim-v53.json"));
+                ? (isPast ? $"all-v56-{selected:yyyyMMdd}.json" : "all-v56.json")
+                : (isPast ? $"katilim-v56-{selected:yyyyMMdd}.json" : "katilim-v56.json"));
 
-        if (TryGetCached(cacheKey, out var cached))
+        if (forceRefresh)
+        {
+            _cache.Remove(cacheKey);
+        }
+
+        if (!forceRefresh && TryGetCached(cacheKey, out var cached, requireCompleteParticipation: !includeAllStocks))
         {
             return (cached!, true, false);
         }
 
-        if (!isPast)
+        if (!forceRefresh && !isPast)
         {
             var disk = TryReadDisk(diskPath);
-            if (disk is not null && disk.Results.Count > 0)
+            if (disk is not null && disk.Results.Count > 0 &&
+                (includeAllStocks || IsParticipationLoadComplete(disk)))
             {
                 _cache.Set(cacheKey, disk, TimeSpan.FromSeconds(cacheSeconds));
                 KickBackgroundRefresh(includeAllStocks, cacheKey, diskPath, cacheSeconds, refreshLock, analyzeAsOf);
@@ -81,7 +91,7 @@ public sealed class DashboardLiveService : IDashboardLiveService
         var lockTaken = await refreshLock.WaitAsync(TimeSpan.FromSeconds(45), cancellationToken);
         if (!lockTaken)
         {
-            if (TryGetCached(cacheKey, out cached))
+            if (TryGetCached(cacheKey, out cached, requireCompleteParticipation: !includeAllStocks))
             {
                 return (cached!, true, false);
             }
@@ -92,7 +102,7 @@ public sealed class DashboardLiveService : IDashboardLiveService
 
         try
         {
-            if (TryGetCached(cacheKey, out cached))
+            if (TryGetCached(cacheKey, out cached, requireCompleteParticipation: !includeAllStocks))
             {
                 return (cached!, true, false);
             }
@@ -100,8 +110,11 @@ public sealed class DashboardLiveService : IDashboardLiveService
             using var scope = _scopeFactory.CreateScope();
             var analysis = scope.ServiceProvider.GetRequiredService<IStockAnalysisService>();
 
+            var analyzeTimeoutSeconds = includeAllStocks
+                ? AllStocksAnalyzeTimeoutSeconds
+                : ParticipationAnalyzeTimeoutSeconds;
             using var analyzeCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            analyzeCts.CancelAfter(TimeSpan.FromSeconds(includeAllStocks ? 55 : 40));
+            analyzeCts.CancelAfter(TimeSpan.FromSeconds(analyzeTimeoutSeconds));
 
             StockAnalysisDashboard dashboard;
             try
@@ -117,10 +130,19 @@ public sealed class DashboardLiveService : IDashboardLiveService
                 return (EmptyPendingDashboard(), false, false);
             }
 
+            if (!includeAllStocks && !IsParticipationLoadComplete(dashboard))
+            {
+                dashboard = await TryCompleteParticipationFromAllStocksAsync(
+                    scope,
+                    dashboard,
+                    analyzeAsOf,
+                    cancellationToken);
+            }
+
             dashboard.AnalyzedAt = DateTime.Now;
             dashboard.MacroNews = PendingNewsPlaceholder();
 
-            if (dashboard.Results.Count > 0)
+            if (ShouldPersistDashboard(dashboard, includeAllStocks))
             {
                 _cache.Set(cacheKey, dashboard, TimeSpan.FromSeconds(cacheSeconds));
                 TryWriteDisk(diskPath, dashboard);
@@ -131,7 +153,7 @@ public sealed class DashboardLiveService : IDashboardLiveService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Dashboard analizi basarisiz.");
-            if (TryGetCached(cacheKey, out cached))
+            if (TryGetCached(cacheKey, out cached, requireCompleteParticipation: !includeAllStocks))
             {
                 return (cached!, true, false);
             }
@@ -144,11 +166,15 @@ public sealed class DashboardLiveService : IDashboardLiveService
         }
     }
 
-    private bool TryGetCached(string cacheKey, out StockAnalysisDashboard? cached)
+    private bool TryGetCached(
+        string cacheKey,
+        out StockAnalysisDashboard? cached,
+        bool requireCompleteParticipation = false)
     {
         if (_cache.TryGetValue(cacheKey, out StockAnalysisDashboard? hit) &&
             hit is not null &&
-            hit.Results.Count > 0)
+            hit.Results.Count > 0 &&
+            (!requireCompleteParticipation || IsParticipationLoadComplete(hit)))
         {
             cached = hit;
             return true;
@@ -156,6 +182,70 @@ public sealed class DashboardLiveService : IDashboardLiveService
 
         cached = null;
         return false;
+    }
+
+    private static bool IsParticipationLoadComplete(StockAnalysisDashboard dashboard) =>
+        dashboard.Results.Count >= BistParticipationComplianceCatalog.MinimumLoadedCount;
+
+    private static bool ShouldPersistDashboard(StockAnalysisDashboard dashboard, bool includeAllStocks) =>
+        dashboard.Results.Count > 0 &&
+        (includeAllStocks || IsParticipationLoadComplete(dashboard));
+
+    private async Task<StockAnalysisDashboard> TryCompleteParticipationFromAllStocksAsync(
+        IServiceScope scope,
+        StockAnalysisDashboard partial,
+        DateTime? analyzeAsOf,
+        CancellationToken cancellationToken)
+    {
+        if (IsParticipationLoadComplete(partial))
+        {
+            return partial;
+        }
+
+        _logger.LogWarning(
+            "Katilim paneli eksik ({Count}/{Min}). Tum listeden tamamlaniyor.",
+            partial.Results.Count,
+            BistParticipationComplianceCatalog.MinimumLoadedCount);
+
+        var analysis = scope.ServiceProvider.GetRequiredService<IStockAnalysisService>();
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        cts.CancelAfter(TimeSpan.FromSeconds(AllStocksAnalyzeTimeoutSeconds));
+
+        StockAnalysisDashboard full;
+        try
+        {
+            full = await analysis.AnalyzeAsync(
+                cts.Token,
+                participationOnly: false,
+                asOfDate: analyzeAsOf);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Katilim tamamlama (tum liste) basarisiz.");
+            return partial;
+        }
+
+        var compliant = full.Results
+            .Where(x => x.ParticipationCompliance.IsCompliant)
+            .ToList();
+
+        if (compliant.Count <= partial.Results.Count)
+        {
+            return partial;
+        }
+
+        _logger.LogInformation(
+            "Katilim paneli tamamlandi: {Partial} -> {Full} hisse.",
+            partial.Results.Count,
+            compliant.Count);
+
+        return new StockAnalysisDashboard
+        {
+            AnalysisDate = full.AnalysisDate,
+            AnalyzedAt = DateTime.Now,
+            Results = compliant,
+            MacroNews = partial.MacroNews ?? full.MacroNews
+        };
     }
 
     private void KickBackgroundRefresh(
@@ -177,14 +267,27 @@ public sealed class DashboardLiveService : IDashboardLiveService
             {
                 using var scope = _scopeFactory.CreateScope();
                 var analysis = scope.ServiceProvider.GetRequiredService<IStockAnalysisService>();
-                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(includeAllStocks ? 55 : 40));
+                var timeoutSeconds = includeAllStocks
+                    ? AllStocksAnalyzeTimeoutSeconds
+                    : ParticipationAnalyzeTimeoutSeconds;
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
                 var dashboard = await analysis.AnalyzeAsync(
                     cts.Token,
                     participationOnly: !includeAllStocks,
                     asOfDate: analyzeAsOf);
+
+                if (!includeAllStocks && !IsParticipationLoadComplete(dashboard))
+                {
+                    dashboard = await TryCompleteParticipationFromAllStocksAsync(
+                        scope,
+                        dashboard,
+                        analyzeAsOf,
+                        CancellationToken.None);
+                }
+
                 dashboard.AnalyzedAt = DateTime.Now;
                 dashboard.MacroNews = PendingNewsPlaceholder();
-                if (dashboard.Results.Count > 0)
+                if (ShouldPersistDashboard(dashboard, includeAllStocks))
                 {
                     _cache.Set(cacheKey, dashboard, TimeSpan.FromSeconds(cacheSeconds));
                     TryWriteDisk(diskPath, dashboard);

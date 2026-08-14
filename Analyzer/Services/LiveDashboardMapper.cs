@@ -157,7 +157,7 @@ public static class LiveDashboardMapper
                 "Sadece katılım. Yarın ≥+%1; geçmiş isabet ≥%60. Garanti değil.",
             SameDayBuyCandidates = sameDayBuys,
             SameDayBuyNote =
-                "Al ≥%60 · Güçlü Al ≥%70 · güçlü kapanış (tepeye yakın) ayrı. Gün +%1,8 zayıf peşinden koşma yok. Garanti değil.",
+                "Al ≥%55 · Güçlü Al ≥%65 · peşinden koşma +%3,5 (fırsat +%5,8). Yeşil günde gevşek kurulum. Garanti değil.",
             DailyTradePlan = dailyPlan,
             ParticipationBoard = DailyTradePlanBuilder.BuildParticipationBoard(dashboard.Results, dailyPlan),
             MorningChecklist = DailyTradePlanBuilder.BuildMorningChecklist(dailyPlan),

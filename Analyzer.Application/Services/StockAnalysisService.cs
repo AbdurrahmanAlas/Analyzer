@@ -37,9 +37,9 @@ public sealed class StockAnalysisService : IStockAnalysisService
         var asOf = asOfDate?.Date;
         var histories = new List<(StockHistory History, StockPrice? NextBar)>();
 
-        var degree = participationOnly ? 6 : 14;
+        var degree = participationOnly ? 10 : 14;
         var days = participationOnly ? 100 : TradingDaysToAnalyze;
-        var perStockMs = participationOnly ? 4500 : 8000;
+        var perStockMs = participationOnly ? 7000 : 8000;
         using var concurrency = new SemaphoreSlim(degree);
         var tasks = trackedStocks.Select(async stock =>
         {
@@ -88,7 +88,7 @@ public sealed class StockAnalysisService : IStockAnalysisService
         var allDone = Task.WhenAll(taskList);
         try
         {
-            var budgetMs = participationOnly ? 25000 : 50000;
+            var budgetMs = participationOnly ? 52000 : 50000;
             var finished = await Task.WhenAny(allDone, Task.Delay(budgetMs));
             if (finished == allDone)
             {
@@ -229,7 +229,16 @@ public sealed class StockAnalysisService : IStockAnalysisService
         var sameDayRec = sameDay.Recommendation;
         var sameDayLabel = sameDay.Label;
         var sameDaySummary = sameDay.Summary;
-        // QUALITY_V46: aynı gün sinyalini fırsat/surge ile şişirme — sadece SameDayExitAdvisor.
+
+        ApplyGreenDayOpportunity(
+            ref sameDayRec,
+            ref sameDayLabel,
+            ref sameDaySummary,
+            opportunity,
+            sessionDayChangePercent,
+            participationCompliance.IsCompliant);
+
+        // QUALITY_V46: aynı gün sinyalini fırsat/surge ile şişirme — sadece SameDayExitAdvisor + yeşil gün fırsat.
 
         return new StockAnalysisResult
         {
@@ -303,10 +312,15 @@ public sealed class StockAnalysisService : IStockAnalysisService
         {
             var day = r.SessionDayChangePercent ?? 0m;
             var isStrongClose = r.SameDaySummary.Contains("Güçlü kapanış", StringComparison.OrdinalIgnoreCase);
+            var isGreenDayOpportunity = r.SameDaySummary.Contains("Yeşil gün fırsat", StringComparison.OrdinalIgnoreCase);
+            var chaseLimit = isGreenDayOpportunity
+                ? SameDayExitAdvisor.MaxChaseDayPercentOpportunity
+                : SameDayExitAdvisor.MaxChaseDayPercent;
 
-            // Zayıf peşinden koşma: gün yükselmiş + güçlü kapanış etiketi yok → Bekle
+            // Zayıf peşinden koşma: gün yükselmiş + güçlü kapanış/fırsat etiketi yok → Bekle
             if (!isStrongClose
-                && day >= SameDayExitAdvisor.MaxChaseDayPercent
+                && !isGreenDayOpportunity
+                && day >= chaseLimit
                 && r.SameDayRecommendation is SignalRecommendation.Buy
                     or SignalRecommendation.StrongBuy)
             {
@@ -314,6 +328,17 @@ public sealed class StockAnalysisService : IStockAnalysisService
                 r.SameDayLabel = "Bekle";
                 r.SameDaySummary =
                     $"Peşinden koşma engeli · gün +%{day:N1} iken Al iptal (QUALITY_V50).";
+            }
+
+            if (isGreenDayOpportunity
+                && day > SameDayExitAdvisor.MaxChaseDayPercentOpportunity
+                && r.SameDayRecommendation is SignalRecommendation.Buy
+                    or SignalRecommendation.StrongBuy)
+            {
+                r.SameDayRecommendation = SignalRecommendation.Hold;
+                r.SameDayLabel = "Bekle";
+                r.SameDaySummary =
+                    $"Fırsat modu üst sınır · gün +%{day:N1} > %{SameDayExitAdvisor.MaxChaseDayPercentOpportunity:N1} → Bekle.";
             }
 
             // Güçlü kapanış bile +%4.5 üstü uzamışsa alma
@@ -348,6 +373,57 @@ public sealed class StockAnalysisService : IStockAnalysisService
             if (score != 0) return score;
             return string.Compare(a.Symbol, b.Symbol, StringComparison.Ordinal);
         });
+    }
+
+    /// <summary>
+    /// Seans açık + katılım + gün yeşil: sıkı Al yoksa gevşek fırsat kurulumunu bugün sinyaline yansıt.
+    /// </summary>
+    private static void ApplyGreenDayOpportunity(
+        ref SignalRecommendation sameDayRec,
+        ref string sameDayLabel,
+        ref string sameDaySummary,
+        OpportunityModeAdvisor.Result opportunity,
+        decimal? sessionDayChangePercent,
+        bool isCompliant)
+    {
+        if (!isCompliant || !BistMarketHours.IsSessionOpen())
+        {
+            return;
+        }
+
+        if (sameDayRec is SignalRecommendation.Buy or SignalRecommendation.StrongBuy)
+        {
+            return;
+        }
+
+        if (sameDayRec is SignalRecommendation.Sell or SignalRecommendation.StrongSell)
+        {
+            return;
+        }
+
+        if (!opportunity.IsCandidate)
+        {
+            return;
+        }
+
+        var day = sessionDayChangePercent ?? 0m;
+        if (day < 0m || day > SameDayExitAdvisor.MaxChaseDayPercentOpportunity)
+        {
+            return;
+        }
+
+        if (opportunity.HistoricalSampleCount > 0
+            && opportunity.HistoricalHitRatePercent < OpportunityModeAdvisor.MinHistoricalHitRatePercent)
+        {
+            return;
+        }
+
+        sameDayRec = opportunity.IsStrong
+            ? SignalRecommendation.StrongBuy
+            : SignalRecommendation.Buy;
+        sameDayLabel = opportunity.IsStrong ? "Güçlü Al" : "Al";
+        sameDaySummary =
+            $"Yeşil gün fırsat · {opportunity.Summary} Yanlış Al riski yüksek — garanti yok.";
     }
 
     private static string GetIntradayMomentumLabel(decimal sessionDayChangePercent)

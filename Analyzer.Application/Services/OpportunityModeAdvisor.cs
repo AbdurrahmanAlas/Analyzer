@@ -9,7 +9,7 @@ namespace Analyzer.Application.Services;
 public static class OpportunityModeAdvisor
 {
     public const decimal HitTargetPercent = 0.35m;
-    public const decimal MinHistoricalHitRatePercent = 55m;
+    public const decimal MinHistoricalHitRatePercent = 48m;
     public const int MinHistoricalSamples = 4;
     public const int LookbackBars = 140;
 
@@ -134,7 +134,7 @@ public static class OpportunityModeAdvisor
             return false;
         }
 
-        if (dayPct < -2.0m || dayPct > 6.5m)
+        if (dayPct < -2.0m || dayPct > 7.5m)
         {
             return false;
         }
@@ -207,7 +207,7 @@ public static class OpportunityModeAdvisor
         var fiveDay = Performance(closes, 5);
         var (macd, macdSignal) = Macd(closes);
 
-        if (dayPct < 0.3m || dayPct > 6.5m)
+        if (dayPct < 0.3m || dayPct > 7.5m)
         {
             return false;
         }
@@ -289,13 +289,13 @@ public static class OpportunityModeAdvisor
         }
 
         var dayPct = ((bar.Close - prev) / prev) * 100m;
-        if (dayPct < -1.5m || dayPct > 3.8m)
+        if (dayPct < -1.5m || dayPct > 5.5m)
         {
             return false;
         }
 
         var rsi = RsiWilder(closes, 14);
-        if (rsi < 36m || rsi > 72m)
+        if (rsi < 32m || rsi > 78m)
         {
             return false;
         }

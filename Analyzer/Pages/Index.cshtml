@@ -1,13 +1,13 @@
 ﻿@page
 @model IndexModel
 @{
-    ViewData["Title"] = "BIST Analiz Paneli";
+    ViewData["Title"] = "Analiz";
     var sessionOpen = Model.IsSessionOpen;
 }
 
 <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4 panel-hero">
     <div>
-        <h1 class="h3 mb-1">Analyzer</h1>
+        <h1 class="h3 mb-1">Analiz</h1>
         <p class="text-muted mb-0 small" id="panelHeroSub">Katılım · Al / Sat · tahmini % · isabet</p>
     </div>
     <div class="text-end">
@@ -29,6 +29,42 @@
 </div>
 
 <div class="alert alert-danger d-none" role="alert" id="errorBanner"></div>
+
+<section class="mb-3" id="instantBuySection">
+    <div class="card instant-buy-card shadow-sm border-0">
+        <div class="card-body py-3">
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-2">
+                <div>
+                    <h2 class="h6 mb-1">Anlık katılım Al</h2>
+                    <p class="small text-muted mb-0" id="instantBuyModeHint">
+                        Seans açılınca katılım uygun Güçlü Al / Al hisseleri burada.
+                    </p>
+                </div>
+                <div class="text-end">
+                    <div class="instant-buy-verdict" id="instantBuyVerdict">—</div>
+                    <div class="small text-muted" id="instantBuyUpdatedAt"></div>
+                </div>
+            </div>
+            <div class="row g-2 align-items-end">
+                <div class="col-md-8">
+                    <label class="form-label small text-muted mb-1" for="instantBuySelect">Hisse seç</label>
+                    <select class="form-select form-select-sm" id="instantBuySelect" disabled>
+                        <option value="">Yükleniyor…</option>
+                    </select>
+                </div>
+                <div class="col-md-4">
+                    <button type="button" class="btn btn-sm btn-outline-primary w-100" id="instantBuyRefreshBtn">
+                        Anlık tara
+                    </button>
+                </div>
+            </div>
+            <div class="instant-buy-detail mt-2 d-none" id="instantBuyDetail"></div>
+            <p class="small text-muted mb-0 mt-2" id="instantBuyFootnote">
+                Yatırım tavsiyesi değildir. Zarar edebilirsin.
+            </p>
+        </div>
+    </div>
+</section>
 
 <section class="mb-3" id="macroNewsSection">
     <div class="card macro-news-card shadow-sm border-0">
@@ -114,7 +150,7 @@
                 <span class="badge bg-success" id="todayPlanBadge">Al ≥%60</span>
             </div>
             <p class="small text-muted mb-3" id="todayPlanNote">
-                Al isabet ≥%60 · Güçlü Al ≥%70. Peşinden koşma yok. Tavsiye değildir; zarar edebilirsin.
+                <strong class="text-body">Gün %</strong> = bugünkü seans değişimi (+ yeşil / − kırmızı). Al/Sat sinyali fiyat büyüklüğünden bağımsızdır — 346 TL ile −%1 Sat, 45 TL ile +%2 Güçlü Al olabilir.
             </p>
             <div id="todayPlanTable">
                 <div class="alert alert-light mb-0">Yükleniyor…</div>
@@ -256,7 +292,9 @@
                         <th>Hisse</th>
                         <th>Sektör</th>
                         <th class="text-end">Anlık</th>
-                        <th class="text-end">Gün %</th>
+                        <th class="text-end day-pct-col">
+                            <span class="day-pct-header" title="Bugünkü seans değişimi (+ yeşil / − kırmızı). Al/Sat sinyali fiyat büyüklüğünden bağımsızdır.">Gün % <span class="day-pct-header-hint" aria-hidden="true">↕</span></span>
+                        </th>
                         <th>Katılım</th>
                         <th class="text-end">Skor</th>
                         <th class="text-center signal-col col-bugun" id="sameDayColHeader">Bugün</th>
@@ -299,6 +337,7 @@
             enabled: @Model.LiveRefreshEnabled.ToString().ToLowerInvariant(),
             deferDataLoad: true,
             intervalSeconds: @Model.LiveRefreshIntervalSeconds,
+            instantBuyPollSeconds: 30,
             onlyParticipationCompliant: @Model.OnlyParticipationCompliant.ToString().ToLowerInvariant(),
             recommendationFilter: '@(Model.RecommendationFilter?.ToString() ?? "")',
             isSessionOpen: @sessionOpen.ToString().ToLowerInvariant(),

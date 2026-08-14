@@ -85,6 +85,70 @@ public sealed class YahooFinanceMarketDataProvider : IMarketDataProvider
             .ToList();
     }
 
+    /// <summary>Seans icinde guncel fiyat ve gun % (Yahoo canli).</summary>
+    public async Task<(decimal Price, decimal PreviousClose, decimal DayChangePercent)?> TryGetLiveSessionQuoteAsync(
+        string symbol,
+        CancellationToken cancellationToken = default)
+    {
+        var yahooSymbol = Uri.EscapeDataString($"{symbol.Trim().ToUpperInvariant()}.IS");
+        var url = $"v8/finance/chart/{yahooSymbol}?range=1d&interval=1m&events=history";
+        var response = await GetChartResponseWithRetryAsync(url, cancellationToken);
+        var result = response?.Chart?.Result?.FirstOrDefault();
+        var meta = result?.Meta;
+
+        if (meta?.RegularMarketPrice is > 0)
+        {
+            var price = Convert.ToDecimal(meta.RegularMarketPrice.Value, CultureInfo.InvariantCulture);
+            var prev = meta.ChartPreviousClose ?? meta.PreviousClose ?? 0;
+            if (prev <= 0 && meta.RegularMarketOpen is > 0)
+            {
+                prev = meta.RegularMarketOpen.Value;
+            }
+
+            if (prev > 0)
+            {
+                var prevDec = Convert.ToDecimal(prev, CultureInfo.InvariantCulture);
+                var dayPct = Math.Round((price - prevDec) / prevDec * 100m, 2);
+                return (Math.Round(price, 2), Math.Round(prevDec, 2), dayPct);
+            }
+        }
+
+        var quote = result?.Indicators?.Quote?.FirstOrDefault();
+        if (quote?.Close is null || quote.Close.Count == 0)
+        {
+            return null;
+        }
+
+        for (var i = quote.Close.Count - 1; i >= 0; i--)
+        {
+            if (quote.Close[i] is null)
+            {
+                continue;
+            }
+
+            var price = Convert.ToDecimal(quote.Close[i]!.Value, CultureInfo.InvariantCulture);
+            decimal prevClose = 0;
+            if (meta?.ChartPreviousClose is > 0)
+            {
+                prevClose = Convert.ToDecimal(meta.ChartPreviousClose.Value, CultureInfo.InvariantCulture);
+            }
+            else if (quote.Open?.FirstOrDefault(x => x is > 0) is double openVal)
+            {
+                prevClose = Convert.ToDecimal(openVal, CultureInfo.InvariantCulture);
+            }
+
+            if (prevClose <= 0)
+            {
+                return null;
+            }
+
+            var dayPct = Math.Round((price - prevClose) / prevClose * 100m, 2);
+            return (Math.Round(price, 2), Math.Round(prevClose, 2), dayPct);
+        }
+
+        return null;
+    }
+
     private async Task<YahooChartResponse?> GetChartResponseWithRetryAsync(
         string url,
         CancellationToken cancellationToken)
@@ -175,11 +239,29 @@ public sealed class YahooFinanceMarketDataProvider : IMarketDataProvider
 
     private sealed class YahooChartResult
     {
+        [JsonPropertyName("meta")]
+        public YahooChartMeta? Meta { get; set; }
+
         [JsonPropertyName("timestamp")]
         public List<long>? Timestamp { get; set; }
 
         [JsonPropertyName("indicators")]
         public YahooIndicators? Indicators { get; set; }
+    }
+
+    private sealed class YahooChartMeta
+    {
+        [JsonPropertyName("regularMarketPrice")]
+        public double? RegularMarketPrice { get; set; }
+
+        [JsonPropertyName("previousClose")]
+        public double? PreviousClose { get; set; }
+
+        [JsonPropertyName("chartPreviousClose")]
+        public double? ChartPreviousClose { get; set; }
+
+        [JsonPropertyName("regularMarketOpen")]
+        public double? RegularMarketOpen { get; set; }
     }
 
     private sealed class YahooIndicators

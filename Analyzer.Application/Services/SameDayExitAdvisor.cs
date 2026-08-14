@@ -9,16 +9,18 @@ namespace Analyzer.Application.Services;
 /// </summary>
 public static class SameDayExitAdvisor
 {
-    public const decimal MinHistoricalHitRatePercent = 60m;
-    public const decimal StrongHitRatePercent = 70m;
+    public const decimal MinHistoricalHitRatePercent = 55m;
+    public const decimal StrongHitRatePercent = 65m;
     public const int MinHistoricalSamples = 5;
     public const int StrongMinSamples = 7;
     public const int LookbackBars = 120;
     public const decimal HitTargetPercent = 0.6m;
     /// <summary>Zayıf/normal kurulumda gün bu kadar yükselmişse Al yok.</summary>
-    public const decimal MaxChaseDayPercent = 1.8m;
+    public const decimal MaxChaseDayPercent = 3.5m;
+    /// <summary>Yeşil gün fırsat modunda üst peşinden koşma sınırı (daha riskli).</summary>
+    public const decimal MaxChaseDayPercentOpportunity = 5.8m;
     /// <summary>Güçlü kapanış yolunda üst sınır (üstü = aşırı uzama, Al yok).</summary>
-    public const decimal MaxStrongCloseDayPercent = 4.5m;
+    public const decimal MaxStrongCloseDayPercent = 5.8m;
     public const decimal StrongCloseMinHitRatePercent = 62m;
     public const decimal StrongCloseStrongHitRatePercent = 68m;
     public const int StrongCloseMinSamples = 5;

@@ -180,6 +180,7 @@ builder.Services.AddHttpClient<IMacroNewsImpactService, GoogleNewsRssMacroNewsSe
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36");
 });
 builder.Services.AddScoped<IDashboardLiveService, DashboardLiveService>();
+builder.Services.AddScoped<IInstantQuoteService, InstantQuoteService>();
 builder.Services.AddHostedService<DashboardWarmupHostedService>();
 builder.Services.AddScoped<IIntradaySignalTracker, IntradaySignalTracker>();
 builder.Services.AddScoped<IBacktestService, BacktestService>();
@@ -345,6 +346,67 @@ app.MapGet("/api/dashboard/macro-news", async (
             StanceBadge = "bg-danger",
             Summary = "Haberler alınamadı (ağ). Biraz sonra tekrar deneyin.",
             FetchedAt = DateTime.Now
+        });
+    }
+});
+
+app.MapGet("/api/dashboard/instant-quote", async (
+    string symbol,
+    IInstantQuoteService quoteService,
+    CancellationToken cancellationToken) =>
+{
+    if (string.IsNullOrWhiteSpace(symbol))
+    {
+        return Results.BadRequest();
+    }
+
+    var quote = await quoteService.GetLiveQuoteAsync(symbol, cancellationToken);
+    return quote is null ? Results.NotFound() : Results.Json(quote);
+});
+
+app.MapGet("/api/dashboard/instant-buy", async (
+    IDashboardLiveService liveService,
+    ILoggerFactory loggerFactory,
+    DateTime? asOf,
+    bool? fresh,
+    CancellationToken cancellationToken) =>
+{
+    try
+    {
+        var controlOpts = BistMarketHours.GetControlDateOptions();
+        var session = controlOpts.First(o => o.Kind == "today").Date;
+        var selected = asOf?.Date ?? session;
+        var kind = controlOpts.FirstOrDefault(o => o.Date == selected)?.Kind
+            ?? (selected < session ? "past" : selected > session ? "forward" : "today");
+
+        var (dashboard, fromCache, isPending) = await liveService.GetDashboardAsync(
+            cancellationToken,
+            includeAllStocks: false,
+            asOfDate: selected,
+            forceRefresh: fresh == true);
+
+        var response = InstantBuyMapper.Map(
+            dashboard,
+            fromCache,
+            isPending,
+            BistMarketHours.IsSessionOpen(),
+            kind);
+
+        return Results.Json(response);
+    }
+    catch (OperationCanceledException)
+    {
+        return Results.StatusCode(StatusCodes.Status499ClientClosedRequest);
+    }
+    catch (Exception exception)
+    {
+        loggerFactory.CreateLogger("InstantBuyApi").LogError(exception, "Anlik Al API hatasi.");
+        return Results.Json(new InstantBuyResponse
+        {
+            AnalyzedAt = DateTime.Now,
+            Verdict = "Bekle",
+            VerdictHeadline = "BEKLE — veri alınamadı",
+            VerdictDetail = "Biraz sonra tekrar deneyin."
         });
     }
 });

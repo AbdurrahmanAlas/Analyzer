@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Serialization;
 using Analyzer.Application.Interfaces;
+using Analyzer.Application;
 using Analyzer.Application.MarketData;
 using Analyzer.Application.Models;
 using Analyzer.Domain.Entities;
@@ -95,6 +96,19 @@ public sealed class YahooFinanceMarketDataProvider : IMarketDataProvider
         var response = await GetChartResponseWithRetryAsync(url, cancellationToken);
         var result = response?.Chart?.Result?.FirstOrDefault();
         var meta = result?.Meta;
+
+        // Yahoo son işlem gününün fiyatını kapalı seans boyunca taşıyabilir.
+        // Bugünkü zaman damgası yoksa bunu canlı fiyat gibi sunmak yanıltıcı olur.
+        if (BistMarketHours.IsSessionOpen() && meta?.RegularMarketTime is long marketTime)
+        {
+            var quoteDate = TimeZoneInfo.ConvertTimeFromUtc(
+                DateTimeOffset.FromUnixTimeSeconds(marketTime).UtcDateTime,
+                TimeZoneInfo.FindSystemTimeZoneById("Turkey Standard Time")).Date;
+            if (quoteDate < BistMarketHours.GetSessionDate())
+            {
+                return null;
+            }
+        }
 
         if (meta?.RegularMarketPrice is > 0)
         {
@@ -251,6 +265,9 @@ public sealed class YahooFinanceMarketDataProvider : IMarketDataProvider
 
     private sealed class YahooChartMeta
     {
+        [JsonPropertyName("regularMarketTime")]
+        public long? RegularMarketTime { get; set; }
+
         [JsonPropertyName("regularMarketPrice")]
         public double? RegularMarketPrice { get; set; }
 

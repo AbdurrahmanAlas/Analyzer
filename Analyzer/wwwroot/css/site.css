@@ -613,9 +613,16 @@ main {
   background: linear-gradient(90deg, rgba(251, 113, 133, 0.28), transparent);
 }
 
+.katilim-board-table tbody tr.tone-near {
+  background: linear-gradient(90deg, rgba(251, 191, 36, 0.24), transparent);
+}
+
 .katilim-board-table tbody tr.tone-neutral {
   background: rgba(255, 255, 255, 0.7);
 }
+
+.katilim-timing-cell { min-width: 175px; }
+.katilim-timing-cell .small { max-width: 210px; line-height: 1.2; }
 
 .katilim-board-table tbody tr:hover {
   box-shadow: inset 3px 0 0 #0284c7;
@@ -756,7 +763,8 @@ main {
 }
 
 .mode-today.d-none,
-.mode-tomorrow.d-none {
+.mode-tomorrow.d-none,
+.mode-live.d-none {
   display: none !important;
 }
 
@@ -896,6 +904,7 @@ tr:nth-last-child(-n+3) .why-popup::after {
 .instant-buy-card {
   border-left: 4px solid #198754;
   background: linear-gradient(135deg, #ffffff 0%, #f0fdf4 100%);
+  box-shadow: 0 12px 28px rgba(15, 118, 110, .10) !important;
 }
 
 .instant-buy-verdict {
@@ -962,10 +971,39 @@ tr:nth-last-child(-n+3) .why-popup::after {
   border: 1px solid #dcefe3;
 }
 
+.instant-buy-detail--watch {
+  color: #854d0e;
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.instant-decision-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  overflow: hidden;
+  border: 1px solid #dbe7f3;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.instant-decision-metric {
+  min-width: 0;
+  padding: .6rem .85rem;
+  border-right: 1px solid #e5edf5;
+  color: #334155;
+}
+
+.instant-decision-metric:last-child { border-right: 0; }
+.instant-decision-label { display: block; margin-bottom: .12rem; color: #64748b; font-size: .67rem; font-weight: 800; letter-spacing: .05em; }
+.instant-decision-metric strong { font-size: .86rem; }
+.instant-decision-metric.is-actionable { background: #ecfdf5; color: #166534; }
+.instant-decision-metric.is-watch { background: #fffbeb; color: #854d0e; }
+
 .instant-buy-table {
   background: #fff;
   border-radius: 10px;
   overflow: hidden;
+  border: 1px solid #dbe7f3;
 }
 
 .instant-buy-table thead th {
@@ -984,6 +1022,31 @@ tr:nth-last-child(-n+3) .why-popup::after {
 
 .instant-buy-table tbody tr.tone-near {
   background: #fffbeb;
+}
+
+.instant-buy-table tbody tr.tone-watch {
+  background: #fff;
+}
+
+.instant-window { white-space: nowrap; }
+.instant-window-buy, .instant-window-sell {
+  display: inline-block;
+  padding: .18rem .42rem;
+  border-radius: 999px;
+  font-weight: 800;
+}
+.instant-window-buy { color: #166534; background: #dcfce7; }
+.instant-window-sell { color: #9f1239; background: #ffe4e6; }
+.instant-window-arrow { margin: 0 .35rem; color: #64748b; font-weight: 700; }
+
+.today-timing-cell { min-width: 180px; }
+.today-timing-cell .small { max-width: 210px; line-height: 1.2; }
+.today-timing-arrow { margin: 0 .3rem; color: #64748b; }
+
+@media (max-width: 576px) {
+  .instant-decision-strip { grid-template-columns: 1fr; }
+  .instant-decision-metric { border-right: 0; border-bottom: 1px solid #e5edf5; }
+  .instant-decision-metric:last-child { border-bottom: 0; }
 }
 
 .instant-buy-table tbody tr.tone-sell {

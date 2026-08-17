@@ -184,6 +184,7 @@ public static class LiveDashboardMapper
         MacroNewsImpact macroNews)
     {
         var tomorrow = SignalWhyBuilder.ResolveTomorrow(stock, tomorrowPlan);
+        var timing = ResolveTodayTiming(stock);
         return new LiveStockRow
         {
             Symbol = stock.Symbol,
@@ -216,6 +217,10 @@ public static class LiveDashboardMapper
             SameDaySummary = stock.SameDaySummary,
             SameDayHitRatePercent = stock.SameDayHitRatePercent,
             SameDayHitSampleCount = stock.SameDayHitSampleCount,
+            TodayBuyAt = timing.BuyAt,
+            TodaySellAt = timing.SellAt,
+            TodayTimingNote = timing.Note,
+            TodayTimingConfirmed = timing.Confirmed,
             TomorrowRecommendation = tomorrow.Rec,
             TomorrowRecommendationText = tomorrow.Text,
             TomorrowRecommendationBadge = tomorrow.Badge,
@@ -240,5 +245,44 @@ public static class LiveDashboardMapper
             ProfitChainTypicalPeakPercent = stock.ProfitChainTypicalPeakPercent,
             ProfitChainSuggestSell = stock.ProfitChainSuggestSell
         };
+    }
+
+    private static (string BuyAt, string SellAt, string Note, bool Confirmed) ResolveTodayTiming(
+        StockAnalysisResult stock)
+    {
+        var day = stock.SessionDayChangePercent;
+        var strongBuy = stock.SameDayRecommendation == SignalRecommendation.StrongBuy;
+        var buy = stock.SameDayRecommendation == SignalRecommendation.Buy;
+        var sell = stock.SameDayRecommendation is SignalRecommendation.Sell or SignalRecommendation.StrongSell;
+        var hit = stock.SameDayHitRatePercent;
+
+        if (sell)
+        {
+            return ("Alma", "Şimdi", "Negatif teknik sinyal; yeni pozisyon açma.", true);
+        }
+
+        // Gün içinde +%3 üzerindeki harekette, yüksek skor dahi olsa geriden
+        // alım yaptırılmaz; fiyatın yeniden teyit vermesi beklenir.
+        var chasing = day is > 3m;
+        if ((strongBuy || buy) && !chasing && stock.Score >= 70 && hit >= 55m)
+        {
+            var sellAt = strongBuy && (stock.Score >= 85 || hit >= 70m)
+                ? "15:45"
+                : stock.Score >= 80 || hit >= 65m ? "15:15" : "14:30";
+            return ("Şimdi", sellAt,
+                $"Skor {stock.Score} · geçmiş aynı-gün isabet %{hit:N0} · her yenilemede tekrar teyit et.", true);
+        }
+
+        if (chasing)
+        {
+            return ("Alma", "—", $"Günlük hareket +%{day:N1}; peşinden koşma, geri çekilme teyidi bekle.", false);
+        }
+
+        if (stock.Score >= 70 || (day is > 1m && stock.VolumeChangePercent > 0))
+        {
+            return ("Tetik bekle", "—", "Fiyat/hacim teyidi gelirse Al sinyaline döner; şu an işlem yok.", false);
+        }
+
+        return ("İşlem yok", "—", "Skor veya geçmiş isabet bugün için yeterli değil.", false);
     }
 }

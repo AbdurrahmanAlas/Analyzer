@@ -29,6 +29,12 @@ public sealed class DailyTradePlan
     public IReadOnlyList<DailyTradePlanItem> OpportunityBuys { get; set; } =
         Array.Empty<DailyTradePlanItem>();
 
+    /// <summary>En sıkı teknik teyit ve yeterli geçmiş örnekten geçen dar liste.</summary>
+    public IReadOnlyList<DailyTradePlanItem> StrongestBuys { get; set; } =
+        Array.Empty<DailyTradePlanItem>();
+
+    public string StrongestBuySummary { get; set; } = string.Empty;
+
     public string OpportunitySummary { get; set; } = string.Empty;
 }
 
@@ -105,6 +111,15 @@ public sealed class ParticipationBoardRow
     public string PlanBuyAt { get; set; } = string.Empty;
 
     public string PlanSellAt { get; set; } = string.Empty;
+
+    /// <summary>Bugün görünümünde kullanılan tek karar motorunun zaman planı.</summary>
+    public string TodayBuyAt { get; set; } = string.Empty;
+
+    public string TodaySellAt { get; set; } = string.Empty;
+
+    public string TodayTimingNote { get; set; } = string.Empty;
+
+    public bool TodayTimingConfirmed { get; set; }
 
     public string ExpectedGainText { get; set; } = string.Empty;
 

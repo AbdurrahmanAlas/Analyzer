@@ -1,4 +1,5 @@
 using Analyzer.Application.Interfaces;
+using Analyzer.Application;
 using Analyzer.Application.Models;
 using Analyzer.Domain.Entities;
 
@@ -30,6 +31,28 @@ public sealed class CompositeMarketDataProvider : IMarketDataProvider
         int tradingDays,
         CancellationToken cancellationToken = default)
     {
+        // Seans içindeki analiz, dünkü kapanışla yapılmamalı. Yahoo'nun günlük
+        // mumunda bugünün verisi varsa onu önceliklendir; yoksa güvenli yedeğe düş.
+        IReadOnlyList<StockPrice> yahooPrices = Array.Empty<StockPrice>();
+        if (BistMarketHours.IsSessionOpen())
+        {
+            try
+            {
+                using var yahooCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                yahooCts.CancelAfter(TimeSpan.FromSeconds(8));
+                yahooPrices = await _yahooProvider.GetHistoricalPricesAsync(stock, tradingDays, yahooCts.Token);
+
+                if (HasCurrentSessionBar(yahooPrices))
+                {
+                    return yahooPrices;
+                }
+            }
+            catch
+            {
+                // Yahoo erişilemezse İş Yatırım yedeği denenir.
+            }
+        }
+
         try
         {
             var isYatirimPrices = await _isYatirimProvider.GetHistoricalPricesAsync(
@@ -42,16 +65,27 @@ public sealed class CompositeMarketDataProvider : IMarketDataProvider
                 return isYatirimPrices;
             }
 
-            // Yetersiz veya bos: Yahoo yedegi dene; en iyi sonucu kullan.
+            // Yetersiz veya boş: Yahoo yedeği dene; en güncel sonucu kullan.
             try
             {
                 using var yahooCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 yahooCts.CancelAfter(TimeSpan.FromSeconds(8));
 
-                var yahooPrices = await _yahooProvider.GetHistoricalPricesAsync(
-                    stock,
-                    tradingDays,
-                    yahooCts.Token);
+                if (yahooPrices.Count == 0)
+                {
+                    yahooPrices = await _yahooProvider.GetHistoricalPricesAsync(
+                        stock,
+                        tradingDays,
+                        yahooCts.Token);
+                }
+
+                if (yahooPrices.Count > 0 &&
+                    (isYatirimPrices.Count == 0 ||
+                     yahooPrices[^1].Date.Date > isYatirimPrices[^1].Date.Date ||
+                     (BistMarketHours.IsSessionOpen() && HasCurrentSessionBar(yahooPrices))))
+                {
+                    return yahooPrices;
+                }
 
                 if (yahooPrices.Count >= MinimumUsableTradingDays)
                 {
@@ -75,4 +109,7 @@ public sealed class CompositeMarketDataProvider : IMarketDataProvider
             return Array.Empty<StockPrice>();
         }
     }
+
+    private static bool HasCurrentSessionBar(IReadOnlyList<StockPrice> prices) =>
+        prices.Count > 0 && prices[^1].Date.Date >= BistMarketHours.GetSessionDate();
 }

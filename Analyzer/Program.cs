@@ -17,6 +17,12 @@ using System.Diagnostics;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Masaüstü çalıştırmada Windows Event Log yazma izni olmayabilir. Bir ağ hatası
+// yüzünden logger'ın kendisinin uygulamayı düşürmemesi için güvenli sağlayıcılar.
+builder.Logging.ClearProviders();
+builder.Logging.AddConsole();
+builder.Logging.AddDebug();
+
 static Dictionary<string, string?> CreatePortableFallbackConfiguration() => new()
 {
     ["ConnectionStrings:DefaultConnection"] = "Data Source=AnalyzerPortable.db",
@@ -30,7 +36,7 @@ static Dictionary<string, string?> CreatePortableFallbackConfiguration() => new(
         ["LocalApp:Url"] = "http://127.0.0.1:8788",
         ["LiveRefresh:Enabled"] = "true",
         ["LiveRefresh:IntervalSeconds"] = "45",
-        ["LiveRefresh:CacheSeconds"] = "30",
+        ["LiveRefresh:CacheSeconds"] = "15",
         ["Hangfire:EnableServer"] = "false",
     ["Hangfire:EnableDashboard"] = "false",
     ["Hangfire:DashboardPath"] = "/jobs",

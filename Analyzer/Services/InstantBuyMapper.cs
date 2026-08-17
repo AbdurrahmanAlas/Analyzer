@@ -21,13 +21,43 @@ public static class InstantBuyMapper
         List<InstantBuyItem> items;
         if (useToday)
         {
-            items = dashboard.Results
+            var planTimes = DailyTradePlanBuilder.Build(dashboard.Results, isSessionOpen).Buys
+                .ToDictionary(x => x.Symbol, StringComparer.OrdinalIgnoreCase);
+            var strictItems = dashboard.Results
                 .Where(x => x.ParticipationCompliance.IsCompliant && IsInstantTableRow(x, isSessionOpen))
                 .OrderBy(x => InstantRowRank(x))
                 .ThenByDescending(x => x.Score)
                 .ThenByDescending(x => x.SessionDayChangePercent ?? -999m)
-                .Take(8)
+                .Select(x =>
+                {
+                    var item = MapItem(x);
+                    if (item.SignalKey is nameof(SignalRecommendation.Buy) or nameof(SignalRecommendation.StrongBuy))
+                    {
+                        item.BuyAt = "Şimdi";
+                        item.SellAt = planTimes.TryGetValue(item.Symbol, out var plan)
+                            ? plan.SellAt
+                            : "16:00";
+                    }
+
+                    return item;
+                })
+                .ToList();
+
+            // Al adayı olmasa bile canlı hareketi saklama: kullanıcı hangi
+            // hisselerin gerçekten hareket ettiğini görsün. Bu satırlar Al
+            // değildir; teknik teyit oluşana kadar "Bekle/İzle" kalır.
+            var used = new HashSet<string>(strictItems.Select(x => x.Symbol), StringComparer.OrdinalIgnoreCase);
+            var movers = dashboard.Results
+                .Where(x => x.ParticipationCompliance.IsCompliant && !used.Contains(x.Symbol))
+                .OrderByDescending(x => Math.Abs(x.SessionDayChangePercent ?? 0m))
+                .ThenByDescending(x => x.VolumeChangePercent)
+                .Take(12)
                 .Select(MapItem)
+                .ToList();
+
+            items = strictItems
+                .Concat(movers)
+                .Take(12)
                 .ToList();
         }
         else

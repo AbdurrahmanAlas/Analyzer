@@ -202,6 +202,15 @@ public sealed class LiveStockRow
 
     public int SameDayHitSampleCount { get; set; }
 
+    /// <summary>Seans içi karar için dinamik zaman planı; teyit yoksa işlem saati değil, tetik notudur.</summary>
+    public string TodayBuyAt { get; set; } = string.Empty;
+
+    public string TodaySellAt { get; set; } = string.Empty;
+
+    public string TodayTimingNote { get; set; } = string.Empty;
+
+    public bool TodayTimingConfirmed { get; set; }
+
     /// <summary>Yarın (sonraki işlem günü) plan sinyali.</summary>
     public string TomorrowRecommendation { get; set; } = "Hold";
 

@@ -20,6 +20,17 @@
         <div class="text-muted small">
             Veri: <span id="marketDataDate">@Model.Dashboard.AnalysisDate.ToString("dd.MM.yyyy")</span>
         </div>
+        <div class="mt-2">
+            <label class="visually-hidden" for="horizonModeSelect">Görünüm</label>
+            <select class="form-select form-select-sm" id="horizonModeSelect" name="horizonMode">
+                <option value="live" data-kind="live">Anlık Al</option>
+                @foreach (var opt in Analyzer.Application.BistMarketHours.GetControlDateOptions())
+                {
+                    <option value="@opt.Date.ToString("yyyy-MM-dd")" data-kind="@opt.Kind">@opt.Label</option>
+                }
+            </select>
+            <div class="form-text text-end" id="horizonModeHint">Anlık Al, dün, bugün veya yarın seçin.</div>
+        </div>
         <div class="mt-2 d-flex flex-column align-items-end gap-1">
             <span class="badge bg-warning text-dark" id="liveStatusBadge">Yükleniyor...</span>
             <span class="text-muted small" id="nextRefreshLabel"></span>
@@ -30,27 +41,42 @@
 
 <div class="alert alert-danger d-none" role="alert" id="errorBanner"></div>
 
-<section class="mb-3" id="instantBuySection">
+<section class="mb-3 mode-live" id="instantBuySection">
     <div class="card instant-buy-card shadow-sm border-0">
         <div class="card-body py-3">
             <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-2">
                 <div>
-                    <h2 class="h6 mb-1">Anlık katılım — Al / Sat</h2>
+                    <h2 class="h6 mb-1">Canlı karar ekranı</h2>
                     <p class="small text-muted mb-0" id="instantBuyModeHint">
-                        Yeşil satır = al. Kırmızı satır = sat şimdi. Sat sınırı = o %'den sonra genelde düşer.
+                        Canlı Yahoo fiyatı · sadece teyitli sinyalde işlem saati gösterilir.
                     </p>
                 </div>
                 <div class="text-end">
                     <div class="instant-buy-verdict" id="instantBuyVerdict">—</div>
                     <div class="small text-muted" id="instantBuyUpdatedAt"></div>
                     <button type="button" class="btn btn-sm btn-primary mt-2" id="instantBuyRefreshBtn">
-                        Analizi yenile
+                        Canlı veriyi yenile
                     </button>
+                </div>
+            </div>
+            <div class="instant-decision-strip mb-3" id="instantDecisionStrip" aria-live="polite">
+                <div class="instant-decision-metric">
+                    <span class="instant-decision-label">CANLI FİYAT</span>
+                    <strong>Yükleniyor…</strong>
+                </div>
+                <div class="instant-decision-metric">
+                    <span class="instant-decision-label">TEYİTLİ İŞLEM</span>
+                    <strong>—</strong>
+                </div>
+                <div class="instant-decision-metric">
+                    <span class="instant-decision-label">KURAL</span>
+                    <strong>Al yoksa bekle</strong>
                 </div>
             </div>
             <div id="instantBuyTable">
                 <div class="alert alert-light mb-0">Yükleniyor…</div>
             </div>
+            <div class="mt-2" id="instantBuyTradeAlert"></div>
             <p class="small text-muted mb-0 mt-2" id="instantBuyFootnote">
                 Yatırım tavsiyesi değildir. Zarar edebilirsin.
             </p>
@@ -97,18 +123,6 @@
     <div class="card-body py-3">
         <div class="row g-3 align-items-end">
             <div class="col-md-5">
-                <label class="form-label small text-muted mb-1" for="horizonModeSelect">Kontrol günü</label>
-                <select class="form-select form-select-sm" id="horizonModeSelect" name="horizonMode">
-                    @foreach (var opt in Analyzer.Application.BistMarketHours.GetControlDateOptions())
-                    {
-                        <option value="@opt.Date.ToString("yyyy-MM-dd")" data-kind="@opt.Kind">@opt.Label</option>
-                    }
-                </select>
-                <div class="form-text" id="horizonModeHint">
-                    Geçmiş 3 gün · bugün · yarın / +2. Geçmişte tuttu=yeşil, tutmadı=kırmızı.
-                </div>
-            </div>
-            <div class="col-md-3">
                 <label class="form-label small text-muted mb-1" asp-for="RecommendationFilter">Sinyal</label>
                 <select class="form-select form-select-sm" asp-for="RecommendationFilter" id="recommendationFilterSelect">
                     <option value="">Tümü</option>
@@ -119,7 +133,7 @@
                     <option value="StrongSell">Güçlü Sat</option>
                 </select>
             </div>
-            <div class="col-md-3">
+            <div class="col-md-4">
                 <div class="form-check mt-3">
                     <input class="form-check-input" asp-for="OnlyParticipationCompliant" id="onlyParticipationCheck" />
                     <label class="form-check-label" asp-for="OnlyParticipationCompliant">Sadece katılım</label>
@@ -152,6 +166,19 @@
             <div id="dailyPlanBuysTable">
                 <div class="alert alert-light mb-0">Yükleniyor…</div>
             </div>
+        </div>
+    </div>
+</section>
+
+<section class="mb-4 mode-tomorrow" id="strongestBuySection">
+    <div class="card shadow-sm border-success">
+        <div class="card-body">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                <h2 class="h5 mb-0">En Güçlü Al</h2>
+                <span class="badge bg-success">çok sıkı filtre</span>
+            </div>
+            <p class="small text-muted mb-3" id="strongestBuySummary">Yeterli geçmiş örnek + teknik teyit birlikte aranır. Aday yoksa boş kalır.</p>
+            <div id="strongestBuyTable"><div class="alert alert-light mb-0">Yükleniyor…</div></div>
         </div>
     </div>
 </section>
@@ -272,6 +299,7 @@
                         <th>Katılım</th>
                         <th class="text-end">Skor</th>
                         <th class="text-center signal-col col-bugun" id="sameDayColHeader">Bugün</th>
+                        <th class="text-center col-bugun" id="todayTimingColHeader">Bugün planı</th>
                         <th class="text-center signal-col col-yarin" id="tomorrowColHeader">Yarın</th>
                         <th class="text-center signal-col" id="shortHorizonColHeader">2g</th>
                         <th class="text-center signal-col">10g</th>

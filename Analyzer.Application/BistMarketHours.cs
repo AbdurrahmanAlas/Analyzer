@@ -74,7 +74,7 @@ public static class BistMarketHours
     }
 
     /// <summary>
-    /// Kontrol dropdown: geçmiş 3 + bugün (seans günü) + gelecek 2 işlem günü.
+    /// Kontrol dropdown: sade görünüm — dün, bugün ve yarın.
     /// </summary>
     public static IReadOnlyList<ControlDateOption> GetControlDateOptions(DateTime? istanbulTime = null)
     {
@@ -87,15 +87,11 @@ public static class BistMarketHours
         }
 
         var list = new List<ControlDateOption>();
-        for (var i = 3; i >= 1; i--)
-        {
-            var d = AddTradingDays(session, -i);
-            list.Add(new ControlDateOption(d, "past", $"{d:dd.MM.yyyy} · geçmiş"));
-        }
-
+        var yesterday = AddTradingDays(session, -1);
+        list.Add(new ControlDateOption(yesterday, "past", $"{yesterday:dd.MM.yyyy} · dün"));
         list.Add(new ControlDateOption(session, "today", $"{session:dd.MM.yyyy} · bugün"));
-        list.Add(new ControlDateOption(AddTradingDays(session, 1), "forward", $"{AddTradingDays(session, 1):dd.MM.yyyy} · yarın"));
-        list.Add(new ControlDateOption(AddTradingDays(session, 2), "forward", $"{AddTradingDays(session, 2):dd.MM.yyyy} · +2 gün"));
+        var tomorrow = AddTradingDays(session, 1);
+        list.Add(new ControlDateOption(tomorrow, "forward", $"{tomorrow:dd.MM.yyyy} · yarın"));
         return list;
     }
 

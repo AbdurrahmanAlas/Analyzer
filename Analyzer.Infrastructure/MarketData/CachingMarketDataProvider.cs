@@ -1,3 +1,4 @@
+using Analyzer.Application;
 using Analyzer.Application.Interfaces;
 using Analyzer.Application.Models;
 using Analyzer.Domain.Entities;
@@ -13,6 +14,7 @@ public sealed class CachingMarketDataProvider : IMarketDataProvider
     private readonly IMarketDataProvider _inner;
     private readonly IMemoryCache _cache;
     private readonly TimeSpan _cacheDuration;
+    private static readonly TimeSpan SessionCacheDuration = TimeSpan.FromSeconds(15);
 
     public CachingMarketDataProvider(
         IMarketDataProvider inner,
@@ -48,7 +50,13 @@ public sealed class CachingMarketDataProvider : IMarketDataProvider
 
         if (prices.Count > 0)
         {
-            _cache.Set(cacheKey, prices, _cacheDuration);
+            // Günlük geçmiş seans dışında uzun süre saklanabilir. Seans açıkken
+            // son mum/fiyat hesaplara girdiği için 10 dakikalık eski değerle
+            // karar üretmemek adına kısa ömürlü tutulur.
+            var duration = BistMarketHours.IsSessionOpen()
+                ? SessionCacheDuration
+                : _cacheDuration;
+            _cache.Set(cacheKey, prices, duration);
         }
 
         return prices;

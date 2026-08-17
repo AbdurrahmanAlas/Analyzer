@@ -50,7 +50,7 @@ public sealed class DashboardLiveService : IDashboardLiveService
         DateTime? asOfDate = null,
         bool forceRefresh = false)
     {
-        var cacheSeconds = Math.Clamp(_configuration.GetValue("LiveRefresh:CacheSeconds", 180), 30, 600);
+        var cacheSeconds = Math.Clamp(_configuration.GetValue("LiveRefresh:CacheSeconds", 180), 10, 600);
         var session = BistMarketHours.GetControlDateOptions().First(o => o.Kind == "today").Date;
         var selected = asOfDate?.Date ?? session;
         var isPast = selected < session;
@@ -71,7 +71,8 @@ public sealed class DashboardLiveService : IDashboardLiveService
             _cache.Remove(cacheKey);
         }
 
-        if (!forceRefresh && TryGetCached(cacheKey, out var cached, requireCompleteParticipation: !includeAllStocks))
+        if (!forceRefresh && TryGetCached(cacheKey, out var cached, requireCompleteParticipation: !includeAllStocks) &&
+            IsCurrentEnough(cached!, selected, isPast))
         {
             return (cached!, true, false);
         }
@@ -80,6 +81,7 @@ public sealed class DashboardLiveService : IDashboardLiveService
         {
             var disk = TryReadDisk(diskPath);
             if (disk is not null && disk.Results.Count > 0 &&
+                IsCurrentEnough(disk, selected, isPast) &&
                 (includeAllStocks || IsParticipationLoadComplete(disk)))
             {
                 _cache.Set(cacheKey, disk, TimeSpan.FromSeconds(cacheSeconds));
@@ -91,7 +93,8 @@ public sealed class DashboardLiveService : IDashboardLiveService
         var lockTaken = await refreshLock.WaitAsync(TimeSpan.FromSeconds(45), cancellationToken);
         if (!lockTaken)
         {
-            if (TryGetCached(cacheKey, out cached, requireCompleteParticipation: !includeAllStocks))
+            if (TryGetCached(cacheKey, out cached, requireCompleteParticipation: !includeAllStocks) &&
+                IsCurrentEnough(cached!, selected, isPast))
             {
                 return (cached!, true, false);
             }
@@ -102,7 +105,8 @@ public sealed class DashboardLiveService : IDashboardLiveService
 
         try
         {
-            if (TryGetCached(cacheKey, out cached, requireCompleteParticipation: !includeAllStocks))
+            if (TryGetCached(cacheKey, out cached, requireCompleteParticipation: !includeAllStocks) &&
+                IsCurrentEnough(cached!, selected, isPast))
             {
                 return (cached!, true, false);
             }
@@ -142,7 +146,8 @@ public sealed class DashboardLiveService : IDashboardLiveService
             dashboard.AnalyzedAt = DateTime.Now;
             dashboard.MacroNews = PendingNewsPlaceholder();
 
-            if (ShouldPersistDashboard(dashboard, includeAllStocks))
+            if (ShouldPersistDashboard(dashboard, includeAllStocks) &&
+                IsCurrentEnough(dashboard, selected, isPast))
             {
                 _cache.Set(cacheKey, dashboard, TimeSpan.FromSeconds(cacheSeconds));
                 TryWriteDisk(diskPath, dashboard);
@@ -153,7 +158,8 @@ public sealed class DashboardLiveService : IDashboardLiveService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Dashboard analizi basarisiz.");
-            if (TryGetCached(cacheKey, out cached, requireCompleteParticipation: !includeAllStocks))
+            if (TryGetCached(cacheKey, out cached, requireCompleteParticipation: !includeAllStocks) &&
+                IsCurrentEnough(cached!, selected, isPast))
             {
                 return (cached!, true, false);
             }
@@ -190,6 +196,22 @@ public sealed class DashboardLiveService : IDashboardLiveService
     private static bool ShouldPersistDashboard(StockAnalysisDashboard dashboard, bool includeAllStocks) =>
         dashboard.Results.Count > 0 &&
         (includeAllStocks || IsParticipationLoadComplete(dashboard));
+
+    private static bool IsCurrentEnough(
+        StockAnalysisDashboard dashboard,
+        DateTime selectedDate,
+        bool isPast)
+    {
+        if (isPast || !BistMarketHours.IsSessionOpen())
+        {
+            return true;
+        }
+
+        // Seans açıldıktan sonra önceki işlem gününün (ör. Cuma) verisi canlı
+        // diye gösterilmez. Yahoo/sağlayıcı bugünün mumunu verene kadar panel
+        // hazırlanıyor durumuna geçer.
+        return dashboard.AnalysisDate.Date >= selectedDate.Date;
+    }
 
     private async Task<StockAnalysisDashboard> TryCompleteParticipationFromAllStocksAsync(
         IServiceScope scope,
@@ -287,7 +309,9 @@ public sealed class DashboardLiveService : IDashboardLiveService
 
                 dashboard.AnalyzedAt = DateTime.Now;
                 dashboard.MacroNews = PendingNewsPlaceholder();
-                if (ShouldPersistDashboard(dashboard, includeAllStocks))
+                var selected = analyzeAsOf ?? BistMarketHours.GetSessionDate();
+                if (ShouldPersistDashboard(dashboard, includeAllStocks) &&
+                    IsCurrentEnough(dashboard, selected, analyzeAsOf.HasValue))
                 {
                     _cache.Set(cacheKey, dashboard, TimeSpan.FromSeconds(cacheSeconds));
                     TryWriteDisk(diskPath, dashboard);

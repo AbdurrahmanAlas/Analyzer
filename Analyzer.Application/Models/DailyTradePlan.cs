@@ -95,6 +95,8 @@ public sealed class ParticipationBoardRow
 
     public string Sector { get; set; } = string.Empty;
 
+    public decimal Open { get; set; }
+
     public decimal Close { get; set; }
 
     public decimal? SessionDayChangePercent { get; set; }
@@ -120,6 +122,15 @@ public sealed class ParticipationBoardRow
     public string TodayTimingNote { get; set; } = string.Empty;
 
     public bool TodayTimingConfirmed { get; set; }
+
+    /// <summary>Şu anki fiyattan seans kapanışına (18:00) model yön tahmini.</summary>
+    public string EodForecastText { get; set; } = "Belirsiz";
+
+    public string EodCloseEstimateText { get; set; } = "—";
+
+    public string EodForecastNote { get; set; } = string.Empty;
+
+    public string EodForecastTone { get; set; } = "neutral";
 
     public string ExpectedGainText { get; set; } = string.Empty;
 

@@ -1197,7 +1197,7 @@
             if (controlKind === 'past') {
                 boardNote.textContent = 'O günkü sinyal + ertesi gün tuttu/tutmadı. Yeşil=tuttu, kırmızı=tutmadı.';
             } else if (horizonMode === 'today') {
-                boardNote.innerHTML = '<strong class="text-body">Ne yap</strong> tek işlem sinyalidir. Yeşil gün yüzdesi veya satır rengi <strong class="text-body">Al</strong> demek değildir. <strong class="text-body">İşlem saati</strong> yalnız teyitli Al/Sat satırında görünür.';
+                boardNote.innerHTML = '<strong class="text-body">Anlık karar</strong>, gün içi fiyat/hacim/momentumdan üretilir. <strong class="text-body">18:00 tahmini</strong> şu anki fiyattan kapanışa beklenen yönü gösterir; garanti değildir.';
             } else {
                 boardNote.textContent = 'Yarın planı. Alış/Satış saati yoksa alma. Garanti değil.';
             }
@@ -1688,13 +1688,12 @@
                     <thead>
                         <tr>
                             <th>Hisse</th>
-                            <th>Sektör</th>
+                            <th class="text-end">Açılış</th>
                             <th class="text-end">Fiyat</th>
                             <th class="text-end day-pct-col">${dayPctHeaderHtml()}</th>
-                            <th class="text-center">Ne yap</th>
+                            <th class="text-center">Anlık karar</th>
                             ${isToday ? '<th class="text-center">İşlem saati</th>' : '<th class="text-center">Alış</th><th class="text-center">Satış</th>'}
-                            <th>Sat sınırı</th>
-                            <th class="text-center">${showOutcome ? 'Sonuç' : 'Tahmini / isabet'}</th>
+                            <th class="text-center">${showOutcome ? 'Sonuç' : '18:00 tahmini'}</th>
                             <th class="text-center">Neden</th>
                         </tr>
                     </thead>
@@ -1725,10 +1724,10 @@
                             const sellAt = inPlan ? (row.planSellAt || '—') : '—';
                             const metrics = showOutcome
                                 ? outcomeBadgeHtml(row.predictionOutcome, row.predictionOutcomeText)
-                                : ((row.expectedGainText || row.hitRateText)
+                                : (row.eodForecastText
                                     ? `<span class="katilim-metrics">
-                                           <span class="katilim-gain">${row.expectedGainText || '—'}</span>
-                                           <span class="katilim-hit">isabet ${row.hitRateText || '—'}</span>
+                                           <span class="katilim-eod katilim-eod--${escapeHtml(row.eodForecastTone || 'neutral')}" title="${escapeHtml(row.eodForecastNote || '')}">${escapeHtml(row.eodForecastText)}</span>
+                                           <span class="katilim-hit">${escapeHtml(row.eodCloseEstimateText || '—')}</span>
                                        </span>`
                                     : '<span class="text-muted">—</span>');
 
@@ -1761,12 +1760,11 @@
                                     <a class="fw-bold text-decoration-none text-reset" href="/Stocks/Details/${row.symbol}">${row.symbol}</a>
                                     <div class="small opacity-75">${row.name || ''}</div>
                                 </td>
-                                <td class="small">${row.sector || ''}</td>
+                                <td class="text-end text-nowrap">${formatNumber(row.open, 2)}</td>
                                 <td class="text-end fw-semibold">${formatNumber(row.close, 2)}</td>
                                 <td class="text-end day-pct-col">${dayPctPill(row.sessionDayChangePercent, 'lg')}</td>
                                 <td class="text-center">${instantActionBadge(peakItem)}</td>
                                 ${timeCols}
-                                <td>${instantPeakCell(peakItem)}</td>
                                 <td class="text-center">${metrics}</td>
                                 <td class="text-center col-why">
                                     <button type="button" class="why-eye-btn" aria-label="Neden?">

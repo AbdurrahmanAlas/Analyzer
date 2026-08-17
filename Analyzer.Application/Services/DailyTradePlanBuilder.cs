@@ -339,6 +339,7 @@ public static class DailyTradePlanBuilder
                 var day = r.SessionDayChangePercent ?? 0m;
 
                 var (gainText, hitText) = ResolveBoardMetrics(r, active, day);
+                var eod = ResolveEodForecast(r);
 
                 // Canlı aynı gün sinyali (Bugün kontrol)
                 var liveText = r.SameDayLabel;
@@ -412,6 +413,7 @@ public static class DailyTradePlanBuilder
                     Symbol = r.Symbol,
                     Name = r.Name,
                     Sector = r.Sector,
+                    Open = r.Open,
                     Close = r.Close,
                     SessionDayChangePercent = r.SessionDayChangePercent,
                     SameDayText = liveText,
@@ -424,6 +426,10 @@ public static class DailyTradePlanBuilder
                     TodaySellAt = ResolveTodayTiming(r).SellAt,
                     TodayTimingNote = ResolveTodayTiming(r).Note,
                     TodayTimingConfirmed = ResolveTodayTiming(r).Confirmed,
+                    EodForecastText = eod.Text,
+                    EodCloseEstimateText = eod.CloseEstimateText,
+                    EodForecastNote = eod.Note,
+                    EodForecastTone = eod.Tone,
                     ExpectedGainText = gainText,
                     HitRateText = hitText,
                     InDailyPlan = planItem is not null,
@@ -784,6 +790,45 @@ public static class DailyTradePlanBuilder
         if (stock.Score >= 70 || day is > 1m)
             return ("Tetik bekle", "—", "Fiyat/hacim teyidi gelirse Al sinyaline döner; şu an işlem yok.", false);
         return ("İşlem yok", "—", "Skor veya geçmiş isabet bugün için yeterli değil.", false);
+    }
+
+    private static (string Text, string CloseEstimateText, string Note, string Tone) ResolveEodForecast(StockAnalysisResult stock)
+    {
+        var hit = stock.SameDayHitRatePercent;
+        var scoreBoost = Math.Clamp((stock.Score - 60m) / 40m, -0.2m, 0.35m);
+        var hitBoost = hit > 0 ? Math.Clamp((hit - 55m) / 100m, -0.1m, 0.25m) : 0m;
+
+        (decimal low, decimal high, string tone, string note) range = stock.SameDayRecommendation switch
+        {
+            SignalRecommendation.StrongBuy =>
+                (0.65m + scoreBoost, 1.35m + scoreBoost + hitBoost, "up", "Pozitif teknik teyit · mevcut fiyattan kapanışa yön yukarı."),
+            SignalRecommendation.Buy =>
+                (0.25m + scoreBoost, 0.75m + scoreBoost + hitBoost, "up", "Pozitif teknik kurulum · kapanışa kadar yukarı olasılığı baskın."),
+            SignalRecommendation.StrongSell =>
+                (-1.35m - scoreBoost, -0.65m - scoreBoost, "down", "Negatif teknik teyit · mevcut fiyattan kapanışa yön aşağı."),
+            SignalRecommendation.Sell =>
+                (-0.75m - scoreBoost, -0.25m - scoreBoost, "down", "Negatif teknik kurulum · kapanışa kadar aşağı riski baskın."),
+            _ => (0m, 0m, "neutral", "Yön teyidi yok; 18:00 için sayısal tahmin üretme.")
+        };
+
+        if (range.tone == "neutral")
+        {
+            return ("Belirsiz", "—", range.note, range.tone);
+        }
+
+        var low = Math.Round(range.low, 1);
+        var high = Math.Round(range.high, 1);
+        if (range.tone == "down")
+        {
+            low = Math.Min(low, -0.2m);
+            high = Math.Min(high, -0.1m);
+        }
+        var text = range.tone == "up"
+            ? $"↑ +%{low:N1} – +%{high:N1}"
+            : $"↓ -%{Math.Abs(low):N1} – -%{Math.Abs(high):N1}";
+        var midpoint = Math.Round((low + high) / 2m, 2);
+        var estimate = Math.Round(stock.Close * (1m + midpoint / 100m), 2);
+        return (text, $"₺{estimate:N2}", range.note, range.tone);
     }
 
     /// <summary>

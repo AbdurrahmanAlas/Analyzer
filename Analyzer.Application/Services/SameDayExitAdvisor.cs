@@ -4,27 +4,30 @@ using Analyzer.Domain.Enums;
 namespace Analyzer.Application.Services;
 
 /// <summary>
-/// Günlük Al/Sat — QUALITY_V50: dengeli isabet (Al ≥%60, Güçlü ≥%70); güçlü kapanış ayrı yol.
+/// Günlük Al/Sat — QUALITY_V51: yüksek güven modu (Al ≥%65, Güçlü ≥%75).
 /// Garanti değildir; geçmiş isabet geleceği garanti etmez.
 /// </summary>
 public static class SameDayExitAdvisor
 {
-    public const decimal MinHistoricalHitRatePercent = 55m;
-    public const decimal StrongHitRatePercent = 65m;
-    public const int MinHistoricalSamples = 5;
-    public const int StrongMinSamples = 7;
+    // Yüksek isabet modu: az aday üretir. Amaç çok işlem değil, geçmişte
+    // yeterli sayıda tekrar eden kurulumu seçmektir.
+    public const decimal MinHistoricalHitRatePercent = 65m;
+    public const decimal StrongHitRatePercent = 75m;
+    public const int MinHistoricalSamples = 12;
+    public const int StrongMinSamples = 18;
     public const int LookbackBars = 120;
-    public const decimal HitTargetPercent = 0.6m;
+    public const decimal HitTargetPercent = 0.8m;
     /// <summary>Zayıf/normal kurulumda gün bu kadar yükselmişse Al yok.</summary>
-    public const decimal MaxChaseDayPercent = 3.5m;
+    public const decimal MaxChaseDayPercent = 2.5m;
     /// <summary>Yeşil gün fırsat modunda üst peşinden koşma sınırı (daha riskli).</summary>
-    public const decimal MaxChaseDayPercentOpportunity = 5.8m;
+    public const decimal MaxChaseDayPercentOpportunity = 2.5m;
     /// <summary>Güçlü kapanış yolunda üst sınır (üstü = aşırı uzama, Al yok).</summary>
     public const decimal MaxStrongCloseDayPercent = 5.8m;
-    public const decimal StrongCloseMinHitRatePercent = 62m;
-    public const decimal StrongCloseStrongHitRatePercent = 68m;
-    public const int StrongCloseMinSamples = 5;
-    public const int StrongCloseStrongMinSamples = 6;
+    // Güçlü kapanış da istisna değildir: az örnekle iyimser Al üretmez.
+    public const decimal StrongCloseMinHitRatePercent = 65m;
+    public const decimal StrongCloseStrongHitRatePercent = 75m;
+    public const int StrongCloseMinSamples = 12;
+    public const int StrongCloseStrongMinSamples = 18;
 
     public sealed record Advice(
         SignalRecommendation Recommendation,
@@ -118,7 +121,7 @@ public static class SameDayExitAdvisor
             return Build(
                 SignalRecommendation.Hold,
                 pnl,
-                $"Kurulum var ama isabet %{hitRate:N0} < %60 → Bekle.",
+                $"Kurulum var ama isabet %{hitRate:N0} < %{MinHistoricalHitRatePercent:N0} → Bekle.",
                 hitRate,
                 samples);
         }
@@ -132,7 +135,7 @@ public static class SameDayExitAdvisor
             return Build(
                 SignalRecommendation.StrongBuy,
                 pnl,
-                $"Günlük Güçlü Al · isabet %{hitRate:N0} ({hits}/{samples}) · ≥%70.",
+                $"Günlük Güçlü Al · isabet %{hitRate:N0} ({hits}/{samples}) · ≥%{StrongHitRatePercent:N0}.",
                 hitRate,
                 samples);
         }
@@ -140,7 +143,7 @@ public static class SameDayExitAdvisor
         return Build(
             SignalRecommendation.Buy,
             pnl,
-            $"Günlük Al · isabet %{hitRate:N0} ({hits}/{samples}) · ≥%60.",
+            $"Günlük Al · isabet %{hitRate:N0} ({hits}/{samples}) · ≥%{MinHistoricalHitRatePercent:N0}.",
             hitRate,
             samples);
     }

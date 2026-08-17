@@ -543,6 +543,25 @@ main {
   background: rgba(108, 117, 125, 0.12);
 }
 
+.prediction-audit {
+  margin-bottom: 0.8rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: 0.55rem;
+  font-size: 0.86rem;
+}
+
+.prediction-audit--pass {
+  color: #0f5132;
+  background: rgba(25, 135, 84, 0.1);
+  border: 1px solid rgba(25, 135, 84, 0.28);
+}
+
+.prediction-audit--hold {
+  color: #664d03;
+  background: rgba(255, 193, 7, 0.12);
+  border: 1px solid rgba(255, 193, 7, 0.35);
+}
+
 .macro-scenario-box,
 .macro-impact-box {
   border-radius: 0.5rem;

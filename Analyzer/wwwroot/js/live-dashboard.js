@@ -1649,6 +1649,24 @@
 
         const isToday = horizonMode === 'today';
         const showOutcome = isPastControl() || !!data.showPredictionOutcome;
+        // Geçmişte başarı oranını yalnızca gerçekten "Al" denmiş girişlerde
+        // hesapla. Sat, eldeki pozisyon için risk/çıkış uyarısıdır; kısa satış
+        // işlemi varsayılmaz ve Al portföy başarısını yapay olarak bozmaz.
+        const longEntries = rows.filter((row) => {
+            const text = (row.sameDayText || '').toLocaleLowerCase('tr-TR');
+            return text.includes('al') && !text.includes('al değil') && !text.includes('al degil');
+        });
+        const longHits = longEntries.filter((row) => row.predictionOutcome === 'hit').length;
+        const longMisses = longEntries.filter((row) => row.predictionOutcome === 'miss').length;
+        const longResolved = longHits + longMisses;
+        const longHitRate = longResolved ? Math.round((longHits / longResolved) * 100) : null;
+        const outcomeSummary = showOutcome ? `
+            <div class="prediction-audit ${longResolved && longHitRate >= 70 ? 'prediction-audit--pass' : 'prediction-audit--hold'}">
+                <strong>Al giriş denetimi:</strong>
+                ${longResolved
+                    ? `${longHits}/${longResolved} tuttu (%${longHitRate}). Hedef en az %70; bu tarih için modelin performansı buna göre okunmalı.`
+                    : 'Bu tarih için yüksek güven eşiğini geçen Al girişi yok. İşlem önermemek, zayıf tahmini Al diye göstermemekten daha güvenlidir.'}
+            </div>` : '';
         const signalOf = (row) => {
             if (isToday) {
                 return {
@@ -1683,6 +1701,7 @@
         });
 
         container.innerHTML = `
+            ${outcomeSummary}
             <div class="table-responsive">
                 <table class="table table-sm align-middle mb-0 katilim-board-table">
                     <thead>

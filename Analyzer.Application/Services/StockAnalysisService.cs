@@ -460,8 +460,10 @@ public sealed class StockAnalysisService : IStockAnalysisService
             return;
         }
 
-        if (opportunity.HistoricalSampleCount > 0
-            && opportunity.HistoricalHitRatePercent < OpportunityModeAdvisor.MinHistoricalHitRatePercent)
+        // Fırsat kurulumunu ana Al sütununa ancak yeterli geçmiş veriyle al.
+        // Aksi durumda yüksek gün yüzdesi, yanlış Al üretmeye fazla yatkın.
+        if (opportunity.HistoricalSampleCount < 12 ||
+            opportunity.HistoricalHitRatePercent < 65m)
         {
             return;
         }

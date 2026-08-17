@@ -132,6 +132,24 @@ public sealed class ParticipationBoardRow
 
     public string EodForecastTone { get; set; } = "neutral";
 
+    /// <summary>Kapanış sonrası hesaplanan, sonraki işlem gününün kapanış yön modeli.</summary>
+    public string TomorrowSignalText { get; set; } = "Bekle";
+
+    public string TomorrowSignalBadge { get; set; } = "bg-secondary";
+
+    public string TomorrowCloseEstimateText { get; set; } = "—";
+
+    public string TomorrowForecastText { get; set; } = "Belirsiz";
+
+    /// <summary>Kalibre edilmiş garanti olasılığı değil; model güven puanı.</summary>
+    public int TomorrowConfidence { get; set; }
+
+    public string TomorrowForecastNote { get; set; } = string.Empty;
+
+    public string TomorrowBuyAt { get; set; } = "—";
+
+    public string TomorrowSellAt { get; set; } = "—";
+
     public string ExpectedGainText { get; set; } = string.Empty;
 
     public string HitRateText { get; set; } = string.Empty;

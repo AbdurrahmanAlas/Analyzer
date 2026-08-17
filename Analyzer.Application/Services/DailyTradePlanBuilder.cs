@@ -324,12 +324,13 @@ public static class DailyTradePlanBuilder
 
     public static IReadOnlyList<ParticipationBoardRow> BuildParticipationBoard(
         IReadOnlyList<StockAnalysisResult> results,
-        DailyTradePlan plan)
+        DailyTradePlan plan,
+        MacroNewsImpact? macroNews = null)
     {
         var planMap = plan.Buys.ToDictionary(b => b.Symbol, StringComparer.OrdinalIgnoreCase);
         var oppMap = plan.OpportunityBuys.ToDictionary(b => b.Symbol, StringComparer.OrdinalIgnoreCase);
 
-        return results
+        var rows = results
             .Where(r => r.ParticipationCompliance.IsCompliant)
             .Select(r =>
             {
@@ -340,6 +341,7 @@ public static class DailyTradePlanBuilder
 
                 var (gainText, hitText) = ResolveBoardMetrics(r, active, day);
                 var eod = ResolveEodForecast(r);
+                var tomorrowForecast = TomorrowCloseForecastAdvisor.Evaluate(r, macroNews);
 
                 // Canlı aynı gün sinyali (Bugün kontrol)
                 var liveText = r.SameDayLabel;
@@ -430,6 +432,14 @@ public static class DailyTradePlanBuilder
                     EodCloseEstimateText = eod.CloseEstimateText,
                     EodForecastNote = eod.Note,
                     EodForecastTone = eod.Tone,
+                    TomorrowSignalText = IndexModelText(tomorrowForecast.Recommendation),
+                    TomorrowSignalBadge = IndexBadge(tomorrowForecast.Recommendation),
+                    TomorrowCloseEstimateText = tomorrowForecast.CloseEstimateText,
+                    TomorrowForecastText = tomorrowForecast.MoveText,
+                    TomorrowConfidence = tomorrowForecast.Confidence,
+                    TomorrowForecastNote = tomorrowForecast.Note,
+                    TomorrowBuyAt = tomorrowForecast.BuyAt,
+                    TomorrowSellAt = tomorrowForecast.SellAt,
                     ExpectedGainText = gainText,
                     HitRateText = hitText,
                     InDailyPlan = planItem is not null,
@@ -455,6 +465,8 @@ public static class DailyTradePlanBuilder
             .ThenByDescending(r => r.SessionDayChangePercent ?? -999m)
             .ThenBy(r => r.Symbol)
             .ToList();
+
+        return rows;
     }
 
     private static void FillBoardPeak(ParticipationBoardRow row, StockAnalysisResult r)
@@ -887,6 +899,15 @@ public static class DailyTradePlanBuilder
         SignalRecommendation.Sell => "bg-warning text-dark",
         SignalRecommendation.StrongSell => "bg-danger",
         _ => "bg-secondary"
+    };
+
+    private static string IndexModelText(SignalRecommendation rec) => rec switch
+    {
+        SignalRecommendation.StrongBuy => "Güçlü Al",
+        SignalRecommendation.Buy => "Al",
+        SignalRecommendation.Sell => "Sat",
+        SignalRecommendation.StrongSell => "Güçlü Sat",
+        _ => "Bekle"
     };
 
     private static string ResolveMode(DateTime istanbulNow, bool isSessionOpen)

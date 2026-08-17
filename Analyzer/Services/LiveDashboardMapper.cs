@@ -159,7 +159,7 @@ public static class LiveDashboardMapper
             SameDayBuyNote =
                 "Al ≥%55 · Güçlü Al ≥%65 · peşinden koşma +%3,5 (fırsat +%5,8). Yeşil günde gevşek kurulum. Garanti değil.",
             DailyTradePlan = dailyPlan,
-            ParticipationBoard = DailyTradePlanBuilder.BuildParticipationBoard(dashboard.Results, dailyPlan),
+            ParticipationBoard = DailyTradePlanBuilder.BuildParticipationBoard(dashboard.Results, dailyPlan, macro),
             MorningChecklist = DailyTradePlanBuilder.BuildMorningChecklist(dailyPlan),
             OpportunityNote =
                 "Fırsat: isabet ≥%55. Daha çok aday, daha yüksek hata riski. Garanti değil.",

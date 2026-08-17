@@ -1656,8 +1656,8 @@
                     badge: row.sameDayBadge || 'bg-secondary'
                 };
             }
-            const text = row.planSignalText || row.sameDayText || 'Bekle';
-            const badge = row.planSignalBadge || row.sameDayBadge || 'bg-secondary';
+            const text = row.tomorrowSignalText || row.planSignalText || row.sameDayText || 'Bekle';
+            const badge = row.tomorrowSignalBadge || row.planSignalBadge || row.sameDayBadge || 'bg-secondary';
             return { text, badge };
         };
 
@@ -1691,9 +1691,9 @@
                             <th class="text-end">Açılış</th>
                             <th class="text-end">Fiyat</th>
                             <th class="text-end day-pct-col">${dayPctHeaderHtml()}</th>
-                            <th class="text-center">Anlık karar</th>
+                            <th class="text-center">${isToday ? 'Anlık karar' : 'Yarın karar'}</th>
                             ${isToday ? '<th class="text-center">İşlem saati</th>' : '<th class="text-center">Alış</th><th class="text-center">Satış</th>'}
-                            <th class="text-center">${showOutcome ? 'Sonuç' : '18:00 tahmini'}</th>
+                            <th class="text-center">${showOutcome ? 'Sonuç' : (isToday ? '18:00 tahmini' : 'Yarın kapanış')}</th>
                             <th class="text-center">Neden</th>
                         </tr>
                     </thead>
@@ -1702,9 +1702,9 @@
                             const sig = signalOf(row);
                             const isStrong = (sig.text || '').includes('Güçlü Al');
                             let tone = row.toneClass || 'tone-neutral';
-                            if (row.profitChainSuggestSell || (row.actionText || '').includes('SAT ŞİMDİ')) {
+                            if (isToday && (row.profitChainSuggestSell || (row.actionText || '').includes('SAT ŞİMDİ'))) {
                                 tone = 'tone-down';
-                            } else if ((row.actionText || '').includes('SAT YAKIN')) {
+                            } else if (isToday && (row.actionText || '').includes('SAT YAKIN')) {
                                 tone = 'tone-near';
                             } else if (isStrong) {
                                 tone = 'tone-strong';
@@ -1722,26 +1722,34 @@
                             const inPlan = !!(row.inDailyPlan || row.inOpportunityPlan);
                             const buyAt = inPlan ? (row.planBuyAt || '10:15') : '—';
                             const sellAt = inPlan ? (row.planSellAt || '—') : '—';
+                            const forecastText = isToday ? row.eodForecastText : row.tomorrowForecastText;
+                            const forecastClose = isToday ? row.eodCloseEstimateText : row.tomorrowCloseEstimateText;
+                            const forecastNote = isToday ? row.eodForecastNote : row.tomorrowForecastNote;
+                            const forecastTone = isToday ? row.eodForecastTone
+                                : ((row.tomorrowForecastText || '').includes('↑') ? 'up' : (row.tomorrowForecastText || '').includes('↓') ? 'down' : 'neutral');
                             const metrics = showOutcome
                                 ? outcomeBadgeHtml(row.predictionOutcome, row.predictionOutcomeText)
-                                : (row.eodForecastText
+                                : (forecastText
                                     ? `<span class="katilim-metrics">
-                                           <span class="katilim-eod katilim-eod--${escapeHtml(row.eodForecastTone || 'neutral')}" title="${escapeHtml(row.eodForecastNote || '')}">${escapeHtml(row.eodForecastText)}</span>
-                                           <span class="katilim-hit">${escapeHtml(row.eodCloseEstimateText || '—')}</span>
+                                           <span class="katilim-eod katilim-eod--${escapeHtml(forecastTone || 'neutral')}" title="${escapeHtml(forecastNote || '')}">${escapeHtml(forecastText)}</span>
+                                           <span class="katilim-hit">${escapeHtml(forecastClose || '—')}${isToday ? '' : ` · güven ~%${escapeHtml(String(row.tomorrowConfidence || 0))}`}</span>
                                        </span>`
                                     : '<span class="text-muted">—</span>');
 
                             const peakItem = {
                                 peakHint: row.peakHint || row.profitChainLabel,
-                                profitChainSuggestSell: row.profitChainSuggestSell,
+                                profitChainSuggestSell: isToday && row.profitChainSuggestSell,
                                 profitChainZone: row.profitChainZone,
-                                actionText: row.actionText || sig.text,
+                                actionText: isToday ? (row.actionText || sig.text) : sig.text,
                                 signalKey: (sig.text || '').includes('Güçlü Al') ? 'StrongBuy'
                                     : (sig.text || '') === 'Al' ? 'Buy'
                                     : (sig.text || '').includes('Sat') ? 'Sell' : 'Hold',
                                 signal: sig.text
                             };
 
+                            const tomorrowSignal = (row.tomorrowSignalText || '').toLowerCase();
+                            const tomorrowSell = tomorrowSignal.includes('sat');
+                            const tomorrowBuy = tomorrowSignal.includes('al') && !tomorrowSignal.includes('değil') && !tomorrowSignal.includes('degil');
                             const timeCols = isToday ? `
                                 <td class="text-center katilim-timing-cell">
                                     ${row.todayTimingConfirmed
@@ -1749,8 +1757,8 @@
                                         : `<span class="text-muted">${escapeHtml(row.todayBuyAt || 'İşlem yok')}</span>`}
                                     <div class="small text-muted mt-1">${escapeHtml(row.todayTimingNote || '')}</div>
                                 </td>` : `
-                                <td class="text-center">${inPlan ? `<span class="katilim-time buy">${buyAt}</span>` : '<span class="text-muted">—</span>'}</td>
-                                <td class="text-center">${inPlan ? `<span class="katilim-time sell">${sellAt}</span>` : '<span class="text-muted">—</span>'}</td>`;
+                                <td class="text-center">${tomorrowSell ? '<span class="katilim-time sell">Alma</span>' : tomorrowBuy ? `<span class="katilim-time buy">${escapeHtml(row.tomorrowBuyAt || '10:20 teyit')}</span>` : '<span class="text-muted">—</span>'}</td>
+                                <td class="text-center">${tomorrowBuy ? `<span class="katilim-time sell">${escapeHtml(row.tomorrowSellAt || '17:15 sat')}</span>` : '<span class="text-muted">—</span>'}</td>`;
 
                             const rowOutcome = showOutcome ? outcomeRowClass(row.predictionOutcome) : '';
 

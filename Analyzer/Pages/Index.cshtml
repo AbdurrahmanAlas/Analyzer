@@ -24,6 +24,7 @@
             <label class="visually-hidden" for="horizonModeSelect">Görünüm</label>
             <select class="form-select form-select-sm" id="horizonModeSelect" name="horizonMode">
                 <option value="live" data-kind="live">Anlık Al</option>
+                <option value="midday" data-kind="midday">Öğle sonrası plan</option>
                 @foreach (var opt in Analyzer.Application.BistMarketHours.GetControlDateOptions())
                 {
                     <option value="@opt.Date.ToString("yyyy-MM-dd")" data-kind="@opt.Kind">@opt.Label</option>
@@ -128,6 +129,7 @@
                     <option value="">Tümü</option>
                     <option value="StrongBuy">Güçlü Al</option>
                     <option value="Buy">Al</option>
+                    <option value="RiskyBuy">Riskli Al</option>
                     <option value="Hold">Bekle</option>
                     <option value="Sell">Sat</option>
                     <option value="StrongSell">Güçlü Sat</option>
@@ -341,7 +343,7 @@
             intervalSeconds: @Model.LiveRefreshIntervalSeconds,
             instantBuyPollSeconds: 30,
             onlyParticipationCompliant: @Model.OnlyParticipationCompliant.ToString().ToLowerInvariant(),
-            recommendationFilter: '@(Model.RecommendationFilter?.ToString() ?? "")',
+            recommendationFilter: '@(Model.RecommendationFilter ?? "")',
             isSessionOpen: @sessionOpen.ToString().ToLowerInvariant(),
             horizonMode: '@(sessionOpen ? "today" : "tomorrow")'
         };

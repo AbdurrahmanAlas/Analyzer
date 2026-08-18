@@ -105,6 +105,13 @@ public sealed class ParticipationBoardRow
 
     public string SameDayBadge { get; set; } = "bg-secondary";
 
+    /// <summary>Filtreleme için kararın ham türü; ekrandaki metinden bağımsız tutulur.</summary>
+    public string SameDayDecision { get; set; } = "Hold";
+
+    public bool RiskyBuyCandidate { get; set; }
+
+    public string RiskyBuyNote { get; set; } = string.Empty;
+
     /// <summary>Yarın planı / fırsat sinyali (varsa).</summary>
     public string PlanSignalText { get; set; } = string.Empty;
 

@@ -134,6 +134,14 @@ public sealed class StockAnalysisResult
 
     public IReadOnlyList<string> OpportunityReasons { get; set; } = Array.Empty<string>();
 
+    /// <summary>
+    /// Varsayılan Al eşiğini geçmeyen, isteğe bağlı "Riskli Al" görünümünde
+    /// gösterilecek teknik aday. Kesin işlem sinyali değildir.
+    /// </summary>
+    public bool RiskyBuyCandidate { get; set; }
+
+    public string RiskyBuySummary { get; set; } = string.Empty;
+
     /// <summary>room | near | break | fade — kâr zinciri zirve bölgesi.</summary>
     public string ProfitChainZone { get; set; } = string.Empty;
 

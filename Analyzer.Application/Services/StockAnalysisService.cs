@@ -331,6 +331,46 @@ public sealed class StockAnalysisService : IStockAnalysisService
                 ? SameDayExitAdvisor.MaxChaseDayPercentOpportunity
                 : SameDayExitAdvisor.MaxChaseDayPercent;
 
+            if (r.SameDayRecommendation is SignalRecommendation.Buy or SignalRecommendation.StrongBuy)
+            {
+                var evidence = ValidatedSignalGate.Evaluate(
+                    r.SameDayHitRatePercent,
+                    r.SameDayHitSampleCount);
+                if (!evidence.IsVerified)
+                {
+                    r.SameDayRecommendation = SignalRecommendation.Hold;
+                    r.SameDayLabel = "Bekle";
+                    r.SameDaySummary = $"Aynı gün Al iptal · {evidence.Summary}";
+                }
+            }
+
+            // Günlük kesin Al eşiği çok seçicidir. Teknik şartları eksiksiz
+            // geçen ancak geçmiş örneği yetersiz hisseler "Teyitli Al" olarak
+            // ayrı gösterilir; doğrudan Al değildir ve saatinde tekrar teyit
+            // gerektirir. Böylece ekran boş kalmadan güven seviyesi saklanmaz.
+            if (r.SameDayRecommendation == SignalRecommendation.Hold &&
+                IsTacticalIntradayCandidate(r))
+            {
+                r.SameDayRecommendation = SignalRecommendation.Buy;
+                var beforeConfirmationTime = BistMarketHours.IsSessionOpen()
+                    && BistMarketHours.GetIstanbulNow().TimeOfDay < new TimeSpan(14, 0, 0);
+                r.SameDayLabel = beforeConfirmationTime ? "Teyit Bekle" : "Teyitli Al";
+                r.SameDaySummary = beforeConfirmationTime
+                    ? "14:00 teyidi bekleniyor; bu henüz Al emri değildir. Fiyat/hacim olumlu kalmazsa plan iptal."
+                    : "Teknik kurulum olumlu; geçmiş doğrulama yetersiz. 14:00 teyit olmadan alma.";
+            }
+
+            // Riskli Al varsayılan listeye girmez. Bu, daha fazla aday görmek
+            // isteyen kullanıcı için daha düşük teknik eşikli ayrı bir görünüm;
+            // geçmiş başarı kanıtı olmadığı için "Al" kararı sayılmaz.
+            if (r.SameDayRecommendation == SignalRecommendation.Hold &&
+                IsRiskyIntradayCandidate(r))
+            {
+                r.RiskyBuyCandidate = true;
+                r.RiskyBuySummary =
+                    "Riskli teknik aday; 14:00 teyidinde fiyat/hacim bozulursa alma.";
+            }
+
             // Zayıf peşinden koşma: gün yükselmiş + güçlü kapanış/fırsat etiketi yok → Bekle
             if (!isStrongClose
                 && !isGreenDayOpportunity
@@ -400,6 +440,36 @@ public sealed class StockAnalysisService : IStockAnalysisService
         });
     }
 
+    private static bool IsTacticalIntradayCandidate(StockAnalysisResult stock)
+    {
+        var day = stock.SessionDayChangePercent ?? 0m;
+        return stock.ParticipationCompliance.IsCompliant
+            && stock.Score >= 63
+            && stock.ShortHorizonScore >= 58
+            && day is >= -0.5m and <= 1.5m
+            && stock.Rsi is >= 45m and <= 68m
+            && stock.Close > stock.Ema50
+            && stock.Close > stock.Ema200
+            && stock.Macd >= stock.MacdSignal
+            && stock.VolumeChangePercent >= -40m
+            && !stock.ProfitChainSuggestSell;
+    }
+
+    private static bool IsRiskyIntradayCandidate(StockAnalysisResult stock)
+    {
+        var day = stock.SessionDayChangePercent ?? 0m;
+        return stock.ParticipationCompliance.IsCompliant
+            && stock.Score >= 55
+            && stock.ShortHorizonScore >= 50
+            && day is >= -2m and <= 2m
+            && stock.Rsi is >= 40m and <= 75m
+            && stock.Close > stock.Ema200
+            // MACD henüz kesişmemiş olabilir; bu nedenle riskli modda
+            // zorunlu değil, ama ana Al/Teyitli Al katmanında zorunludur.
+            && stock.VolumeChangePercent >= -80m
+            && !stock.ProfitChainSuggestSell;
+    }
+
     private static void ApplyProfitChainSell(
         ref SignalRecommendation sameDayRec,
         ref string sameDayLabel,
@@ -462,18 +532,20 @@ public sealed class StockAnalysisService : IStockAnalysisService
 
         // Fırsat kurulumunu ana Al sütununa ancak yeterli geçmiş veriyle al.
         // Aksi durumda yüksek gün yüzdesi, yanlış Al üretmeye fazla yatkın.
-        if (opportunity.HistoricalSampleCount < 12 ||
-            opportunity.HistoricalHitRatePercent < 65m)
+        var evidence = ValidatedSignalGate.Evaluate(
+            opportunity.HistoricalHitRatePercent,
+            opportunity.HistoricalSampleCount);
+        if (!evidence.IsVerified)
         {
             return;
         }
 
-        sameDayRec = opportunity.IsStrong
+        sameDayRec = evidence.IsStrong
             ? SignalRecommendation.StrongBuy
             : SignalRecommendation.Buy;
-        sameDayLabel = opportunity.IsStrong ? "Güçlü Al" : "Al";
+        sameDayLabel = evidence.IsStrong ? "Güçlü Al" : "Al";
         sameDaySummary =
-            $"Yeşil gün fırsat · {opportunity.Summary} Yanlış Al riski yüksek — garanti yok.";
+            $"Yeşil gün fırsat · {evidence.Summary} Açılışta tekrar teyit gerekir.";
     }
 
     private static string GetIntradayMomentumLabel(decimal sessionDayChangePercent)

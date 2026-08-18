@@ -11,4 +11,12 @@ public interface IDashboardLiveService
         bool includeAllStocks = false,
         DateTime? asOfDate = null,
         bool forceRefresh = false);
+
+    /// <summary>
+    /// Güncel seans için ekrandaki fiyat, önceki kapanış ve gün % alanlarını
+    /// tek bir canlı kotasyon kaynağından yeniler. Teknik geçmişi değiştirmez.
+    /// </summary>
+    Task RefreshLiveDisplayQuotesAsync(
+        StockAnalysisDashboard dashboard,
+        CancellationToken cancellationToken = default);
 }

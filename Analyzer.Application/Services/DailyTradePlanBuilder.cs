@@ -26,27 +26,30 @@ public static class DailyTradePlanBuilder
         var buys = new List<DailyTradePlanItem>();
 
         foreach (var x in compliant
-            .Where(r => r.NextDaySurgeCandidate
-                        && r.NextDaySurgeHitRatePercent >= 65m
-                        && r.NextDaySurgeSampleCount >= 5)
+            .Where(r => ValidatedSignalGate.Evaluate(
+                r.NextDaySurgeHitRatePercent,
+                r.NextDaySurgeSampleCount).IsVerified)
             .OrderByDescending(r => r.NextDaySurgeHitRatePercent)
             .ThenByDescending(r => r.NextDaySurgeConfidence))
         {
+            var evidence = ValidatedSignalGate.Evaluate(
+                x.NextDaySurgeHitRatePercent,
+                x.NextDaySurgeSampleCount);
             var sellAt = ResolveSellTime(
                 tier: 5,
                 confidence: x.NextDaySurgeConfidence,
                 hitRate: x.NextDaySurgeHitRatePercent,
-                strong: true);
+                strong: evidence.IsStrong);
             buys.Add(ToItem(
-                x, "Güçlü Al", "bg-success", "Yarın ≥+%5",
-                x.NextDaySurgeSummary, x.NextDaySurgeHitRatePercent, x.NextDaySurgeConfidence,
-                sellAt, "tone-strong", tier: 5, strong: true));
+                x, evidence.IsStrong ? "Güçlü Al" : "Al", evidence.IsStrong ? "bg-success" : "bg-primary", "Yarın doğrulanmış kurulum",
+                $"{evidence.Summary} {x.NextDaySurgeSummary}", x.NextDaySurgeHitRatePercent, x.NextDaySurgeConfidence,
+                sellAt, evidence.IsStrong ? "tone-strong" : "tone-al", tier: 5, strong: evidence.IsStrong));
         }
 
         foreach (var x in compliant
-            .Where(r => r.NextDayPlus2Candidate
-                        && r.NextDayPlus2HitRatePercent >= 60m
-                        && r.NextDayPlus2SampleCount >= 5)
+            .Where(r => ValidatedSignalGate.Evaluate(
+                r.NextDayPlus2HitRatePercent,
+                r.NextDayPlus2SampleCount).IsVerified)
             .OrderByDescending(r => r.NextDayPlus2HitRatePercent)
             .ThenByDescending(r => r.NextDayPlus2Confidence))
         {
@@ -66,10 +69,13 @@ public static class DailyTradePlanBuilder
                 sellAt, "tone-al", tier: 1, strong: false));
         }
 
-        // Seans açıkken de Al adaylarını yarına yaz (daha çok Al)
+        // Aynı gün verisini yarın planına ancak ortak doğrulama kapısından geçerse ekle.
         foreach (var x in compliant
             .Where(r => r.SameDayRecommendation is SignalRecommendation.Buy
                 or SignalRecommendation.StrongBuy)
+            .Where(r => ValidatedSignalGate.Evaluate(
+                r.SameDayHitRatePercent,
+                r.SameDayHitSampleCount).IsVerified)
             .OrderByDescending(r => r.SameDayHitRatePercent)
             .ThenBy(r => TechnicalScoreEngine.GetRecommendationSortRank(r.SameDayRecommendation)))
         {
@@ -99,55 +105,18 @@ public static class DailyTradePlanBuilder
         }
 
         var planBuys = buys.Take(15).ToList();
-        var strictSymbols = new HashSet<string>(planBuys.Select(b => b.Symbol), StringComparer.OrdinalIgnoreCase);
+        // Gevşek "fırsat" listesi işlem önerisi üretmez. Kanıtı geçen adaylar
+        // yukarıdaki ortak kapıdan zaten ana plana alınır.
+        var opportunityBuys = new List<DailyTradePlanItem>();
 
-        var opportunityBuys = compliant
-            .Where(r => r.OpportunityCandidate)
-            .Where(r => !strictSymbols.Contains(r.Symbol))
-            .OrderByDescending(r => r.OpportunityStrong)
-            .ThenByDescending(r => r.OpportunityHitRatePercent)
-            .ThenByDescending(r => r.OpportunityConfidence)
-            .Take(25)
-            .Select(x =>
-            {
-                var sellAt = ResolveSellTime(
-                    tier: 0,
-                    confidence: x.OpportunityConfidence,
-                    hitRate: x.OpportunityHitRatePercent > 0 ? x.OpportunityHitRatePercent : null,
-                    strong: x.OpportunityStrong);
-                var item = ToItem(
-                    x,
-                    x.OpportunityStrong ? "Güçlü Al" : "Al",
-                    x.OpportunityStrong ? "bg-success" : "bg-primary",
-                    "Fırsat",
-                    x.OpportunitySummary,
-                    x.OpportunityHitRatePercent > 0 ? x.OpportunityHitRatePercent : null,
-                    x.OpportunityConfidence,
-                    sellAt,
-                    x.OpportunityStrong ? "tone-strong" : "tone-al",
-                    tier: 0,
-                    strong: x.OpportunityStrong);
-                item.IsOpportunity = true;
-                return item;
-            })
-            .ToList();
-
-        // QUALITY_V49: dengeli — Al ≥%60, fırsat ≥%55
+        // Aynı katı eşiği bütün yarın adaylarında uygula.
         planBuys = planBuys
-            .Where(b => (b.HitRatePercent ?? 0m) >= 60m)
+            .Where(b => (b.HitRatePercent ?? 0m) >= ValidatedSignalGate.MinimumHitRatePercent)
             .OrderBy(b => GetSignalTextSortRank(b.SignalText))
             .ThenByDescending(b => b.HitRatePercent ?? 0m)
             .ThenBy(b => b.Symbol)
             .Take(10)
             .ToList();
-        opportunityBuys = opportunityBuys
-            .Where(b => (b.HitRatePercent ?? 0m) >= 55m)
-            .OrderBy(b => GetSignalTextSortRank(b.SignalText))
-            .ThenByDescending(b => b.HitRatePercent ?? 0m)
-            .ThenBy(b => b.Symbol)
-            .Take(10)
-            .ToList();
-
         // Küçük örneklerde şişen oranları ayıklamak için geçmiş isabetin yanı
         // sıra Wilson alt sınırı ve teknik teyit aranır. Kriter geçmezse boş kalır.
         var strongestBuys = BuildStrongestBuys(compliant);
@@ -168,19 +137,16 @@ public static class DailyTradePlanBuilder
             CheckpointTimes = Array.Empty<string>(),
             ModeLabel = mode,
             Summary = planBuys.Count == 0
-                ? $"Yarın ({tradeDate:dd.MM.yyyy}) · isabet ≥%60 Al adayı yok"
-                  + (opportunityBuys.Count > 0 ? $" · fırsat: {opportunityBuys.Count}" : "")
-                : $"Yarın {tradeDate:dd.MM.yyyy} · {planBuys.Count} aday (isabet ≥%60) · {BuyTime} Al · Sat: {rangeText}",
+                ? $"Yarın ({tradeDate:dd.MM.yyyy}) · doğrulanmış Al adayı yok · işlem yok"
+                : $"Yarın {tradeDate:dd.MM.yyyy} · {planBuys.Count} doğrulanmış aday · {BuyTime} teyit · Sat: {rangeText}",
             Steps = Array.Empty<string>(),
             Buys = planBuys,
             OpportunityBuys = opportunityBuys,
             StrongestBuys = strongestBuys,
             StrongestBuySummary = strongestBuys.Count == 0
-                ? "En Güçlü Al için yeterli teyit yok · zorla aday eklenmedi."
-                : $"En Güçlü Al: {strongestBuys.Count} aday · geçmiş isabet ve teknik teyit birlikte geçti.",
-            OpportunitySummary = opportunityBuys.Count == 0
-                ? "Fırsat modunda aday yok (isabet ≥%55)."
-                : $"Fırsat: {opportunityBuys.Count} · isabet ≥%55. Yanlış Al riski var; garanti değil."
+                ? "En Güçlü Al için yeterli doğrulama yok · zorla aday eklenmedi."
+                : $"En Güçlü Al: {strongestBuys.Count} aday · geçmiş kanıt ve teknik teyit birlikte geçti.",
+            OpportunitySummary = "Gevşek fırsat sinyalleri işlem önerisi olarak kapatıldı."
         };
     }
 
@@ -196,14 +162,12 @@ public static class DailyTradePlanBuilder
             .Where(x => (x.SessionDayChangePercent ?? 0m) is >= -0.75m and <= 2.2m)
             .Select(x =>
             {
-                var nextDayEvidence = x.NextDayPlus2Candidate
-                    && x.NextDayPlus2HitRatePercent >= 75m
-                    && x.NextDayPlus2SampleCount >= 12
-                    && WilsonLowerBoundPercent(x.NextDayPlus2HitRatePercent, x.NextDayPlus2SampleCount) >= 50m;
-                var sameDayEvidence = x.SameDayRecommendation == SignalRecommendation.StrongBuy
-                    && x.SameDayHitRatePercent >= 70m
-                    && x.SameDayHitSampleCount >= 12
-                    && WilsonLowerBoundPercent(x.SameDayHitRatePercent, x.SameDayHitSampleCount) >= 50m;
+                var nextDayGate = ValidatedSignalGate.Evaluate(
+                    x.NextDayPlus2HitRatePercent, x.NextDayPlus2SampleCount);
+                var sameDayGate = ValidatedSignalGate.Evaluate(
+                    x.SameDayHitRatePercent, x.SameDayHitSampleCount);
+                var nextDayEvidence = nextDayGate.IsStrong;
+                var sameDayEvidence = x.SameDayRecommendation == SignalRecommendation.StrongBuy && sameDayGate.IsStrong;
 
                 if (!nextDayEvidence && !sameDayEvidence)
                 {
@@ -214,7 +178,7 @@ public static class DailyTradePlanBuilder
                     (!sameDayEvidence || x.NextDayPlus2HitRatePercent >= x.SameDayHitRatePercent);
                 var hitRate = useNextDay ? x.NextDayPlus2HitRatePercent : x.SameDayHitRatePercent;
                 var sampleCount = useNextDay ? x.NextDayPlus2SampleCount : x.SameDayHitSampleCount;
-                var lowerBound = WilsonLowerBoundPercent(hitRate, sampleCount);
+                var lowerBound = ValidatedSignalGate.WilsonLowerBoundPercent(hitRate, sampleCount);
                 var sellAt = ResolveSellTime(5, 90, hitRate, strong: true);
 
                 return ToItem(
@@ -237,21 +201,6 @@ public static class DailyTradePlanBuilder
             .ThenBy(x => x.Symbol)
             .Take(5)
             .ToList();
-    }
-
-    // %95 Wilson alt güven sınırı: küçük örnekteki yüksek görünen oranları
-    // doğrudan "çok güvenli" kabul etmemek için kullanılır.
-    private static decimal WilsonLowerBoundPercent(decimal hitRatePercent, int sampleCount)
-    {
-        if (sampleCount <= 0) return 0m;
-
-        const double z = 1.96d;
-        var n = (double)sampleCount;
-        var p = (double)(hitRatePercent / 100m);
-        var denominator = 1d + (z * z / n);
-        var centre = p + (z * z / (2d * n));
-        var margin = z * Math.Sqrt((p * (1d - p) / n) + (z * z / (4d * n)));
-        return Math.Round((decimal)(100d * Math.Max(0d, (centre - margin) / denominator)), 1);
     }
 
     /// <summary>Bugün bakılan planın işlem günü = bir sonraki BIST seansı (yarın / Pazartesi).</summary>
@@ -344,8 +293,13 @@ public static class DailyTradePlanBuilder
                 var tomorrowForecast = TomorrowCloseForecastAdvisor.Evaluate(r, macroNews);
 
                 // Canlı aynı gün sinyali (Bugün kontrol)
-                var liveText = r.SameDayLabel;
-                var liveBadge = IndexBadge(r.SameDayRecommendation);
+                var isRiskOnly = r.SameDayRecommendation is SignalRecommendation.Sell or SignalRecommendation.StrongSell;
+                // Kullanıcı karar listesini Al/Sat olarak görür. Bu, kısa satış önerisi
+                // değildir; Sat, eldeki pozisyon için risk/çıkış uyarısıdır.
+                var liveText = isRiskOnly
+                    ? (r.SameDayRecommendation == SignalRecommendation.StrongSell ? "Güçlü Sat" : "Sat")
+                    : r.SameDayLabel;
+                var liveBadge = isRiskOnly ? "bg-warning text-dark" : IndexBadge(r.SameDayRecommendation);
 
                 // Yarın planı sinyali (Yarın kontrol)
                 string planText;
@@ -420,6 +374,9 @@ public static class DailyTradePlanBuilder
                     SessionDayChangePercent = r.SessionDayChangePercent,
                     SameDayText = liveText,
                     SameDayBadge = liveBadge,
+                    SameDayDecision = r.SameDayRecommendation.ToString(),
+                    RiskyBuyCandidate = r.RiskyBuyCandidate,
+                    RiskyBuyNote = r.RiskyBuySummary,
                     PlanSignalText = planText,
                     PlanSignalBadge = planBadge,
                     PlanBuyAt = active?.BuyAt ?? string.Empty,
@@ -494,7 +451,7 @@ public static class DailyTradePlanBuilder
 
         if (r.ProfitChainSuggestSell || zone is "break" or "fade")
         {
-            row.ActionText = "SAT ŞİMDİ";
+            row.ActionText = "ÇIKIŞ İZLE";
             row.PeakHint = peak > 0
                 ? $"+%{peak:N1} sonrası düşer — daha yükselmez"
                 : "Zirve bölgesi — sat";
@@ -504,7 +461,7 @@ public static class DailyTradePlanBuilder
 
         if (zone == "near")
         {
-            row.ActionText = "SAT YAKIN";
+            row.ActionText = "ÇIKIŞ YAKIN";
             row.PeakHint = peak > 0
                 ? $"Zirve +%{peak:N1} · az kaldı, orada sat"
                 : "Zirveye yaklaştı";
@@ -513,6 +470,13 @@ public static class DailyTradePlanBuilder
 
         if (r.SameDayRecommendation is SignalRecommendation.Buy or SignalRecommendation.StrongBuy)
         {
+            if (r.SameDayLabel.Contains("Teyit Bekle", StringComparison.OrdinalIgnoreCase))
+            {
+                row.ActionText = "TEYİT BEKLE";
+                row.PeakHint = "14:00 teyidi olmadan alım yok";
+                return;
+            }
+
             row.ActionText = r.SameDayRecommendation == SignalRecommendation.StrongBuy ? "AL" : "AL";
             row.PeakHint = peak > 0 && remaining > 0
                 ? $"+%{peak:N1}'e kadar yer var — sonra sat"
@@ -784,18 +748,42 @@ public static class DailyTradePlanBuilder
         var day = stock.SessionDayChangePercent;
         var strongBuy = stock.SameDayRecommendation == SignalRecommendation.StrongBuy;
         var buy = stock.SameDayRecommendation == SignalRecommendation.Buy;
+        var tactical = stock.SameDayLabel.Contains("Teyit", StringComparison.OrdinalIgnoreCase);
         var sell = stock.SameDayRecommendation is SignalRecommendation.Sell or SignalRecommendation.StrongSell;
-        var hit = stock.SameDayHitRatePercent;
+        var evidence = ValidatedSignalGate.Evaluate(
+            stock.SameDayHitRatePercent,
+            stock.SameDayHitSampleCount);
 
         if (sell) return ("Alma", "Şimdi", "Negatif teknik sinyal; yeni pozisyon açma.", true);
 
-        var chasing = day is > 3m;
-        if ((strongBuy || buy) && !chasing && stock.Score >= 70 && hit >= 55m)
+        if (stock.RiskyBuyCandidate)
         {
-            var sellAt = strongBuy && (stock.Score >= 85 || hit >= 70m)
-                ? "15:45" : stock.Score >= 80 || hit >= 65m ? "15:15" : "14:30";
-            return ("Şimdi", sellAt,
-                $"Skor {stock.Score} · geçmiş aynı-gün isabet %{hit:N0} · her yenilemede tekrar teyit et.", true);
+            var now = BistMarketHours.GetIstanbulNow().TimeOfDay;
+            if (now >= new TimeSpan(16, 0, 0))
+            {
+                return ("Alma", "—", "Riskli Al için gün sonuna yaklaşıldı; yeni pozisyon açma.", false);
+            }
+
+            var buyAt = now < new TimeSpan(14, 0, 0) ? "14:00 riskli teyit" : "Şimdi riskli teyit";
+            return (buyAt, "17:25 çık",
+                "Riskli Al: yalnız fiyat/hacim olumlu kalırsa ve küçük pozisyonla değerlendir; tersine dönerse alma.", false);
+        }
+
+        var chasing = day is > 3m;
+        if ((strongBuy || buy) && (evidence.IsVerified || tactical) && !chasing && stock.Score >= 63)
+        {
+            var now = BistMarketHours.GetIstanbulNow().TimeOfDay;
+            if (now >= new TimeSpan(16, 30, 0))
+            {
+                return ("Alma", "—", "Gün sonuna yaklaşıldı; yeni gün içi pozisyon açma.", false);
+            }
+
+            var buyAt = now < new TimeSpan(14, 0, 0) ? "14:00 teyit al" : "Şimdi teyit al";
+            var sellAt = strongBuy && evidence.IsStrong ? "17:50 çık" : "17:40 çık";
+            return (buyAt, sellAt,
+                tactical
+                    ? "Teyitli Al: 14:00'te fiyat/hacim olumlu kalmazsa alma."
+                    : $"{evidence.Summary} Alış anında fiyat/hacim tekrar teyit edilmeli.", true);
         }
 
         if (chasing) return ("Alma", "—", $"Günlük hareket +%{day:N1}; peşinden koşma.", false);

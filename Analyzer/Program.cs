@@ -449,6 +449,11 @@ app.MapGet("/api/dashboard/live", async (
             loadAll,
             selected);
 
+        if (!isPending && kind == "today")
+        {
+            await liveService.RefreshLiveDisplayQuotesAsync(dashboard, cancellationToken);
+        }
+
         IReadOnlyList<IntradaySignalChangeDto> todayChanges = Array.Empty<IntradaySignalChangeDto>();
         if (!isPending && kind is "today")
         {

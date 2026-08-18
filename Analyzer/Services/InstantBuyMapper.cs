@@ -43,22 +43,9 @@ public static class InstantBuyMapper
                 })
                 .ToList();
 
-            // Al adayı olmasa bile canlı hareketi saklama: kullanıcı hangi
-            // hisselerin gerçekten hareket ettiğini görsün. Bu satırlar Al
-            // değildir; teknik teyit oluşana kadar "Bekle/İzle" kalır.
-            var used = new HashSet<string>(strictItems.Select(x => x.Symbol), StringComparer.OrdinalIgnoreCase);
-            var movers = dashboard.Results
-                .Where(x => x.ParticipationCompliance.IsCompliant && !used.Contains(x.Symbol))
-                .OrderByDescending(x => Math.Abs(x.SessionDayChangePercent ?? 0m))
-                .ThenByDescending(x => x.VolumeChangePercent)
-                .Take(12)
-                .Select(MapItem)
-                .ToList();
-
-            items = strictItems
-                .Concat(movers)
-                .Take(12)
-                .ToList();
+            // Anlık kart yalnızca doğrulanmış Al adaylarını gösterir. Hareket
+            // eden ama kanıtı olmayan hisseler burada listeyi kirletmez.
+            items = strictItems.Take(8).ToList();
         }
         else
         {
@@ -91,21 +78,11 @@ public static class InstantBuyMapper
         var strongCount = items.Count(x => x.SignalKey == nameof(SignalRecommendation.StrongBuy));
         var buyCount = items.Count(x =>
             x.SignalKey is nameof(SignalRecommendation.Buy) or nameof(SignalRecommendation.StrongBuy));
-        var chainSellCount = items.Count(x => x.ProfitChainSuggestSell);
-
         string verdict;
         string headline;
         string detail;
 
-        if (chainSellCount > 0 && buyCount == 0)
-        {
-            verdict = "Sat";
-            headline = chainSellCount == 1
-                ? $"SAT — {items[0].Symbol}"
-                : $"SAT — {chainSellCount} hisse";
-            detail = "Satırdaki sat sınırı: o %'den sonra genelde düşer.";
-        }
-        else if (strongCount > 0)
+        if (strongCount > 0)
         {
             verdict = "Güçlü Al";
             var firstBuy = items.FirstOrDefault(x =>
@@ -113,9 +90,7 @@ public static class InstantBuyMapper
             headline = buyCount == 1 && firstBuy is not null
                 ? $"GÜÇLÜ AL — {firstBuy.Symbol}"
                 : $"GÜÇLÜ AL — {strongCount} hisse";
-            detail = chainSellCount > 0
-                ? $"{chainSellCount} hisse sat eşiğinde. Sat sınırına bak."
-                : "Tablodaki Al satırları. Sat sınırına gelince çık.";
+            detail = "Tablodaki doğrulanmış Al satırları. Açılışta tekrar teyit et.";
         }
         else if (buyCount > 0)
         {
@@ -123,7 +98,7 @@ public static class InstantBuyMapper
             headline = buyCount == 1
                 ? $"AL — {items[0].Symbol}"
                 : $"AL — {buyCount} hisse";
-            detail = "Tablodaki Al satırları. Sat sınırına gelince çık.";
+            detail = "Tablodaki doğrulanmış Al satırları. Açılışta tekrar teyit et.";
         }
         else
         {
@@ -164,18 +139,7 @@ public static class InstantBuyMapper
             return true;
         }
 
-        if (!x.ProfitChainSuggestSell || (isSessionOpen && !x.IsTodayBar))
-        {
-            return false;
-        }
-
-        var summary = x.SameDaySummary ?? string.Empty;
-        return summary.Contains("Yeşil gün", StringComparison.OrdinalIgnoreCase)
-            || summary.Contains("fırsat", StringComparison.OrdinalIgnoreCase)
-            || summary.Contains("Günlük Al", StringComparison.OrdinalIgnoreCase)
-            || summary.Contains("Günlük Güçlü", StringComparison.OrdinalIgnoreCase)
-            || summary.Contains("Güçlü Al", StringComparison.OrdinalIgnoreCase)
-            || summary.Contains("Güçlü kapanış", StringComparison.OrdinalIgnoreCase);
+        return false;
     }
 
     private static int InstantRowRank(StockAnalysisResult x)
@@ -192,7 +156,9 @@ public static class InstantBuyMapper
         {
             Symbol = x.Symbol,
             Name = x.Name,
-            Signal = x.SameDayLabel,
+            Signal = x.SameDayRecommendation is SignalRecommendation.Sell or SignalRecommendation.StrongSell
+                ? "Risk izle"
+                : x.SameDayLabel,
             SignalKey = x.SameDayRecommendation.ToString(),
             SignalBadge = IndexModel.GetRecommendationBadge(x.SameDayRecommendation),
             Close = x.Close,
@@ -237,7 +203,7 @@ public static class InstantBuyMapper
 
         if ((item.ProfitChainSuggestSell || zone is "break" or "fade") && item.IsTodayBar)
         {
-            item.ActionText = "SAT ŞİMDİ";
+            item.ActionText = "ÇIKIŞ İZLE";
             item.PeakHint = peak > 0
                 ? $"+%{peak:N1} sonrası düşer — daha yükselmez"
                 : "Zirve bölgesi — sat";
@@ -246,7 +212,7 @@ public static class InstantBuyMapper
 
         if (zone == "near")
         {
-            item.ActionText = "SAT YAKIN";
+            item.ActionText = "ÇIKIŞ YAKIN";
             item.PeakHint = peak > 0
                 ? $"Zirve +%{peak:N1} · az kaldı, orada sat"
                 : "Zirveye yaklaştı";

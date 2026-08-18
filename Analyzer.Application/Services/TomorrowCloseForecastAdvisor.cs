@@ -43,9 +43,8 @@ public static class TomorrowCloseForecastAdvisor
             score += Math.Clamp((historicalHit - 50m) * 0.20m, -4m, 7m);
         }
 
-        if (stock.NextDaySurgeCandidate) score += 10m;
-        else if (stock.NextDayPlus2Candidate) score += 6m;
-        else if (stock.OpportunityCandidate) score += stock.OpportunityStrong ? 5m : 2m;
+        if (stock.NextDaySurgeCandidate) score += 6m;
+        else if (stock.NextDayPlus2Candidate) score += 3m;
 
         // Aynı gün sinyali, yarın modelinde tek başına veto değildir: gün içi
         // kâr satışı ertesi gün toparlanmaya dönüşebilir. Sadece yumuşak ağırlık.
@@ -62,16 +61,15 @@ public static class TomorrowCloseForecastAdvisor
 
         score = Math.Clamp(score, 0m, 100m);
         var confidence = Math.Clamp((int)Math.Round(50m + (score - 50m) * 0.72m), 25, 88);
-        var recommendation = Map(score, historicalHit, stock);
+        var evidence = ResolveEvidence(stock);
+        var recommendation = Map(score, evidence, stock);
 
         var rangeBoost = Math.Clamp((confidence - 60m) / 50m, 0m, 0.45m);
         var (low, high, note) = recommendation switch
         {
-            SignalRecommendation.StrongBuy => (0.9m + rangeBoost, 2.2m + rangeBoost, "Trend + momentum + geçmiş kurulum birlikte olumlu."),
-            SignalRecommendation.Buy => (0.3m + rangeBoost, 1.1m + rangeBoost, "Pozitif kurulum var; açılıştan sonra yeniden teyit gerekir."),
-            SignalRecommendation.StrongSell => (-3.0m, -1.1m, "Negatif trend ve momentum baskın; yeni alım planlanmaz."),
-            SignalRecommendation.Sell => (-1.7m, -0.4m, "Zayıflık riski baskın; pozisyon korunmalı."),
-            _ => (0m, 0m, "Yön teyidi yeterli değil; işlem açmak yerine izle.")
+            SignalRecommendation.StrongBuy => (0.9m + rangeBoost, 2.2m + rangeBoost, "Teknik kurulum ve geçmiş doğrulama birlikte geçti."),
+            SignalRecommendation.Buy => (0.3m + rangeBoost, 1.1m + rangeBoost, "Pozitif kurulum geçmiş kanıt eşiğini geçti; açılışta yeniden teyit gerekir."),
+            _ => (0m, 0m, $"Yarın için Al kanıtı yok. {evidence.Summary} İşlem açmak yerine izle.")
         };
         if (macroNews is not null && macroNews.ScoreBias != 0)
         {
@@ -98,19 +96,20 @@ public static class TomorrowCloseForecastAdvisor
         return new Forecast(recommendation, confidence, $"₺{estimatedClose:N2}", move, note, buyAt, sellAt);
     }
 
-    private static SignalRecommendation Map(decimal score, decimal hit, StockAnalysisResult stock)
+    private static SignalRecommendation Map(decimal score, ValidatedSignalGate.Verdict evidence, StockAnalysisResult stock)
     {
-        var samples = Math.Max(stock.NextDaySurgeSampleCount, stock.NextDayPlus2SampleCount);
-        var enoughEvidence = stock.NextDaySurgeCandidate || (hit >= 60m && samples >= 5);
-        var strongEvidence = stock.NextDaySurgeCandidate || (hit >= 65m && samples >= 8);
-        var technicalBuy = stock.Score >= 60 && stock.ShortHorizonScore >= 55 &&
-            stock.Close > stock.Ema50 && stock.Macd >= stock.MacdSignal;
-        var strongBlocked = stock.SameDayRecommendation == SignalRecommendation.StrongSell;
-        if (score >= 82m && strongEvidence && !strongBlocked) return SignalRecommendation.StrongBuy;
-        if (score >= 61m && (enoughEvidence || technicalBuy) && !strongBlocked) return SignalRecommendation.Buy;
-        if (score <= 20m) return SignalRecommendation.StrongSell;
-        if (score <= 31m) return SignalRecommendation.Sell;
+        if (!evidence.IsVerified) return SignalRecommendation.Hold;
+        if (score >= 80m && evidence.IsStrong) return SignalRecommendation.StrongBuy;
+        if (score >= 65m) return SignalRecommendation.Buy;
         return SignalRecommendation.Hold;
+    }
+
+    private static ValidatedSignalGate.Verdict ResolveEvidence(StockAnalysisResult stock)
+    {
+        var useSurge = stock.NextDaySurgeHitRatePercent >= stock.NextDayPlus2HitRatePercent;
+        var hit = useSurge ? stock.NextDaySurgeHitRatePercent : stock.NextDayPlus2HitRatePercent;
+        var samples = useSurge ? stock.NextDaySurgeSampleCount : stock.NextDayPlus2SampleCount;
+        return ValidatedSignalGate.Evaluate(hit, samples);
     }
 
     private static decimal ResolveHistoricalHit(StockAnalysisResult stock)

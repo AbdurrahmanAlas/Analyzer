@@ -29,7 +29,7 @@
     let lastInstantBuyData = null;
     /** @type {'today'|'tomorrow'} UI table mode (past/today → today, forward → tomorrow) */
     let horizonMode = (config.horizonMode === 'today') ? 'today' : 'tomorrow';
-    /** @type {'live'|'past'|'today'|'forward'} */
+    /** @type {'live'|'midday'|'past'|'today'|'forward'} */
     let controlKind = 'today';
     /** yyyy-MM-dd */
     let selectedAsOf = '';
@@ -44,7 +44,7 @@
         controlKind = getSelectKind();
         horizonMode = controlKind === 'forward' ? 'tomorrow' : 'today';
         const select = document.getElementById('horizonModeSelect');
-        if (controlKind === 'live') {
+        if (controlKind === 'live' || controlKind === 'midday') {
             // "Anlık" sunucuya tarih olarak gönderilmez; varsayılan seans günü kullanılır.
             selectedAsOf = '';
         } else if (select && select.value) {
@@ -125,7 +125,7 @@
         }
 
         const controlValue = (document.getElementById('horizonModeSelect') || {}).value;
-        const asOf = selectedAsOf || (controlValue === 'live' ? '' : controlValue);
+        const asOf = selectedAsOf || ((controlValue === 'live' || controlValue === 'midday') ? '' : controlValue);
         if (asOf) {
             params.set('asOf', asOf);
         }
@@ -136,7 +136,7 @@
     function buildInstantBuyApiUrl(forceFresh) {
         const params = new URLSearchParams();
         const controlValue = (document.getElementById('horizonModeSelect') || {}).value;
-        const asOf = selectedAsOf || (controlValue === 'live' ? '' : controlValue);
+        const asOf = selectedAsOf || ((controlValue === 'live' || controlValue === 'midday') ? '' : controlValue);
         if (asOf) {
             params.set('asOf', asOf);
         }
@@ -152,56 +152,9 @@
     }
 
     function applyLivePeakAction(item) {
-        const peak = Number(item.profitChainTypicalPeakPercent || 0);
-        const day = item.sessionDayChangePercent;
-        if (day == null) {
-            return;
-        }
-
-        const wasBuy = item.signalKey === 'Buy' || item.signalKey === 'StrongBuy'
-            || item._wasBuy === true
-            || (item.summary || '').toLowerCase().includes('fırsat')
-            || (item.summary || '').toLowerCase().includes('al');
-        if (wasBuy) {
-            item._wasBuy = true;
-        }
-
-        if (!(peak > 0)) {
-            return;
-        }
-
-        item.profitChainRemainingToPeakPercent = Math.max(0, Math.round((peak - day) * 10) / 10);
-        if (day >= peak - 0.15) {
-            item.actionText = 'SAT ŞİMDİ';
-            item.peakHint = `+%${formatNumber(peak, 1)} sonrası düşer — daha yükselmez`;
-            item.profitChainSuggestSell = true;
-            item.profitChainZone = 'break';
-            item.signal = 'Sat';
-            item.signalKey = 'Sell';
-            item.signalBadge = 'bg-warning text-dark';
-            return;
-        }
-
-        item.profitChainSuggestSell = false;
-        if (day >= peak - 1.0) {
-            item.actionText = 'SAT YAKIN';
-            item.peakHint = `Zirve +%${formatNumber(peak, 1)} · az kaldı, orada sat`;
-            item.profitChainZone = 'near';
-            if (item._wasBuy) {
-                item.signalKey = item.signalKey === 'Sell' ? 'Buy' : item.signalKey;
-                item.signal = item.signal === 'Sat' ? 'Al' : item.signal;
-            }
-            return;
-        }
-
-        item.profitChainZone = 'room';
-        if (item._wasBuy || item.signalKey === 'Buy' || item.signalKey === 'StrongBuy') {
-            item.actionText = 'AL';
-            item.signalKey = item.signalKey === 'Sell' ? 'Buy' : (item.signalKey || 'Buy');
-            item.signal = (item.signal === 'Sat') ? 'Al' : (item.signal || 'Al');
-            item.signalBadge = item.signalKey === 'StrongBuy' ? 'bg-success' : 'bg-primary';
-            item.peakHint = `+%${formatNumber(peak, 1)}'e kadar yer var — sonra sat`;
-        }
+        // Tarayıcı tarafında fiyat yüzdesinden yeniden Al/Sat üretme kapatıldı.
+        // Canlı karar yalnızca sunucudaki ortak geçmiş-doğrulama kapısından gelir.
+        return item;
     }
 
     function markLiveQuoteUnavailable(item) {
@@ -362,7 +315,7 @@
 
         if (hintEl) {
             hintEl.textContent = data.isSessionOpen
-                ? 'Yeşil = al. Kırmızı = sat şimdi. Sat sınırı = o %\'den sonra genelde düşer, daha yükselmez.'
+                ? 'Yahoo BIST verisi yaklaşık 15 dk gecikmelidir. Bu ekranda yalnız geçmişte doğrulanan Al adayları gösterilir.'
                 : (data.verdictDetail || 'Seans kapalı · yarın planı.');
         }
 
@@ -374,19 +327,18 @@
         const decisionStrip = document.getElementById('instantDecisionStrip');
         if (decisionStrip) {
             const actionableCount = items.filter((item) => item.signalKey === 'Buy' || item.signalKey === 'StrongBuy').length;
-            const liveCount = items.filter((item) => item.liveQuoteAt).length;
             decisionStrip.innerHTML = `
                 <div class="instant-decision-metric">
-                    <span class="instant-decision-label">CANLI FİYAT</span>
-                    <strong>${liveCount ? `${liveCount} hisse · Yahoo` : 'Bekleniyor'}</strong>
+                    <span class="instant-decision-label">VERİ KAYNAĞI</span>
+                    <strong>Yahoo · ~15 dk gecikmeli</strong>
                 </div>
                 <div class="instant-decision-metric ${actionableCount ? 'is-actionable' : 'is-watch'}">
-                    <span class="instant-decision-label">TEYİTLİ İŞLEM</span>
+                    <span class="instant-decision-label">DOĞRULANMIŞ AL</span>
                     <strong>${actionableCount ? `${actionableCount} hisse` : 'Yok · bekle'}</strong>
                 </div>
                 <div class="instant-decision-metric">
-                    <span class="instant-decision-label">KURAL</span>
-                    <strong>Al yoksa bekle</strong>
+                    <span class="instant-decision-label">KULLANIM</span>
+                    <strong>Al yoksa işlem yok</strong>
                 </div>`;
         }
 
@@ -395,22 +347,23 @@
         const tradeAlert = document.getElementById('instantBuyTradeAlert');
         if (tradeAlert) {
             if (items.length === 0) {
-                tradeAlert.innerHTML = '<div class="instant-buy-detail text-muted">Net Al yok → işlem açma. Yeni sinyal oluşursa tabloya gelir.</div>';
+                tradeAlert.innerHTML = '<div class="instant-buy-detail instant-buy-detail--watch"><strong>Bugün işlem yok.</strong> Geçmiş kanıt eşiğini geçen bir Al kurulumu bulunmadı. Listeyi doldurmak için zayıf sinyal gösterilmez.</div>';
             } else {
                 const actionable = items.filter((item) => item.signalKey === 'Buy' || item.signalKey === 'StrongBuy');
                 if (actionable.length === 0) {
-                    tradeAlert.innerHTML = '<div class="instant-buy-detail instant-buy-detail--watch"><strong>Canlı hareket listesi:</strong> Fiyat ve gün yüzdesi güncel. Teknik teyit gelmediği için bu satırlar <strong>Al</strong> değildir; sadece izle.</div>';
+                    tradeAlert.innerHTML = '<div class="instant-buy-detail instant-buy-detail--watch"><strong>İşlem yok.</strong> Geçmiş doğrulama eşiğini geçen Al adayı bulunmadı.</div>';
                 } else {
                 const schedule = actionable.slice(0, 3).map((item) =>
                     `<strong>${escapeHtml(item.symbol)}</strong>: ${escapeHtml(item.buyAt || '—')} Al → <strong>${escapeHtml(item.sellAt || '—')} Sat</strong>`).join(' · ');
-                tradeAlert.innerHTML = `<div class="instant-buy-detail"><strong>İşlem uyarısı:</strong> ${schedule}<br><span class="small text-muted">Alıştan önce tabloyu tekrar kontrol et; satış saatine alarm kur. Sinyal tersine döner veya “Sat şimdi” görünürse planı iptal et.</span></div>`;
+                tradeAlert.innerHTML = `<div class="instant-buy-detail"><strong>Plan:</strong> ${schedule}<br><span class="small text-muted">Alış saatinde fiyatı kendi aracı kurumundan teyit et. Yahoo gecikmeli olduğu için buradaki fiyatla piyasa emri verme.</span></div>`;
                 }
             }
         }
         if (items.length === 0) {
             tableEl.innerHTML = `
-                <div class="alert alert-light mb-0 border-0">
-                    Şu an tabloda Al / Sat adayı yok. Analizi yenile ile tekrar bak.
+                <div class="no-trade-state">
+                    <strong>BEKLE</strong>
+                    <span>Doğrulanmış Al yok. Yahoo gecikmeli veri sağladığı için anlık fiyat hareketinden işlem önerisi üretilmez.</span>
                 </div>`;
             return;
         }
@@ -424,24 +377,16 @@
                         <tr>
                             <th>Hisse</th>
                             <th class="text-end">Fiyat</th>
-                            <th class="text-end">Gün %</th>
-                            <th class="text-center">Ne yap</th>
-                            <th>Sat sınırı</th>
-                            ${showTimes ? '<th class="text-center">İşlem penceresi</th>' : ''}
+                            <th class="text-center">Karar</th>
+                            ${showTimes ? '<th class="text-center">Alış teyidi</th><th class="text-center">Çıkış planı</th>' : ''}
                         </tr>
                     </thead>
                     <tbody>
                         ${items.map((item) => {
-                            const action = (item.actionText || '').toUpperCase();
-                            const tone = item.profitChainSuggestSell || action.includes('SAT ŞİMDİ')
-                                ? 'tone-sell'
-                                : action.includes('SAT YAKIN')
-                                    ? 'tone-near'
-                                    : (item.signalKey === 'Buy' || item.signalKey === 'StrongBuy')
-                                        ? 'tone-al'
-                                        : 'tone-watch';
+                            const tone = item.signalKey === 'Buy' || item.signalKey === 'StrongBuy'
+                                ? 'tone-al' : 'tone-watch';
                             const times = showTimes
-                                ? `<td class="text-center small instant-window"><span class="instant-window-buy">${escapeHtml(item.buyAt || '—')}</span><span class="instant-window-arrow">→</span><span class="instant-window-sell">${escapeHtml(item.sellAt || '—')}</span></td>`
+                                ? `<td class="text-center small instant-window"><span class="instant-window-buy">${escapeHtml(item.buyAt || 'Teyit bekle')}</span></td><td class="text-center small instant-window"><span class="instant-window-sell">${escapeHtml(item.sellAt || '—')}</span></td>`
                                 : '';
                             return `
                             <tr class="${tone}">
@@ -450,9 +395,7 @@
                                     <div class="small text-muted">${escapeHtml(item.name || '')}</div>
                                 </td>
                                 <td class="text-end fw-semibold">${formatNumber(item.close, 2)}</td>
-                                <td class="text-end day-pct-col">${dayPctPill(item.sessionDayChangePercent, 'lg')}</td>
                                 <td class="text-center">${instantActionBadge(item)}</td>
-                                <td>${instantPeakCell(item)}</td>
                                 ${times}
                             </tr>`;
                         }).join('')}
@@ -1143,6 +1086,8 @@
         if (hint) {
             if (controlKind === 'live') {
                 hint.textContent = 'Anlık görünüm · canlı Al/Sat ve işlem saatleri. Garanti değildir.';
+            } else if (controlKind === 'midday') {
+                hint.textContent = 'Öğle sonrası plan · 12:15 sonrası fiyat/hacim ve momentum yeniden değerlendirilir.';
             } else if (controlKind === 'past') {
                 hint.textContent = 'Geçmiş gün · tuttu=yeşil satır, tutmadı=kırmızı. Ertesi kapanışa göre.';
             } else if (controlKind === 'forward') {
@@ -1172,6 +1117,8 @@
         if (hero) {
             if (controlKind === 'live') {
                 hero.textContent = 'Anlık kontrol · Al / Sat saati · alarm';
+            } else if (controlKind === 'midday') {
+                hero.textContent = 'Öğle sonrası · kapanış planı';
             } else if (controlKind === 'past') {
                 hero.textContent = `${dateLabel} geçmiş · tuttu / tutmadı`;
             } else if (horizonMode === 'today') {
@@ -1185,6 +1132,8 @@
         if (boardTitle) {
             if (controlKind === 'past') {
                 boardTitle.textContent = `Katılım tablosu · ${dateLabel}`;
+            } else if (controlKind === 'midday') {
+                boardTitle.textContent = 'Öğle sonrası kapanış planı';
             } else {
                 boardTitle.textContent = horizonMode === 'today'
                     ? 'Katılım tablosu'
@@ -1197,7 +1146,9 @@
             if (controlKind === 'past') {
                 boardNote.textContent = 'O günkü sinyal + ertesi gün tuttu/tutmadı. Yeşil=tuttu, kırmızı=tutmadı.';
             } else if (horizonMode === 'today') {
-                boardNote.innerHTML = '<strong class="text-body">Anlık karar</strong>, gün içi fiyat/hacim/momentumdan üretilir. <strong class="text-body">18:00 tahmini</strong> şu anki fiyattan kapanışa beklenen yönü gösterir; garanti değildir.';
+                boardNote.innerHTML = controlKind === 'midday'
+                    ? '<strong class="text-body">12:15 sonrası plan:</strong> Günün ilk yarısındaki fiyat/hacim/momentum değerlendirilir. Satırdaki saat, kapanış planıdır; garanti değildir.'
+                    : '<strong class="text-body">Anlık karar</strong>, gün içi fiyat/hacim/momentumdan üretilir. <strong class="text-body">18:00 tahmini</strong> şu anki fiyattan kapanışa beklenen yönü gösterir; garanti değildir.';
             } else {
                 boardNote.textContent = 'Yarın planı. Alış/Satış saati yoksa alma. Garanti değil.';
             }
@@ -1228,7 +1179,7 @@
     function filterStocksForMode(stocks, data) {
         let list = Array.isArray(stocks) ? [...stocks] : [];
         const signalFilter = config.recommendationFilter;
-        if (signalFilter) {
+        if (signalFilter && signalFilter.toLowerCase() !== 'riskybuy') {
             list = list.filter((s) => {
                 if (horizonMode === 'today') {
                     return s.sameDayRecommendation === signalFilter;
@@ -1668,6 +1619,9 @@
                     : 'Bu tarih için yüksek güven eşiğini geçen Al girişi yok. İşlem önermemek, zayıf tahmini Al diye göstermemekten daha güvenlidir.'}
             </div>` : '';
         const signalOf = (row) => {
+            if (selectedSignalFilter() === 'riskybuy' && row.riskyBuyCandidate) {
+                return { text: 'Riskli Al', badge: 'bg-warning text-dark' };
+            }
             if (isToday) {
                 return {
                     text: row.sameDayText || 'Bekle',
@@ -1688,7 +1642,46 @@
             return 3;
         };
 
-        const orderedRows = [...rows].sort((a, b) => {
+        const rowDecision = (row) => (row.sameDayDecision || '').toLowerCase();
+        const isLongSignal = (row) => {
+            const decision = rowDecision(row);
+            const text = (signalOf(row).text || '').toLocaleLowerCase('tr-TR');
+            return decision === 'buy' || decision === 'strongbuy'
+                || (text.includes('al') && !text.includes('al değil') && !text.includes('al degil'));
+        };
+        const isSellSignal = (row) => {
+            const decision = rowDecision(row);
+            const text = (signalOf(row).text || '').toLocaleLowerCase('tr-TR');
+            return decision === 'sell' || decision === 'strongsell'
+                || text.includes('sat');
+        };
+        const selectedSignalFilter = () => {
+            const select = document.getElementById('recommendationFilterSelect');
+            return (select?.value || config.recommendationFilter || '').toLowerCase();
+        };
+        const matchesSelectedSignal = (row) => {
+            const filter = selectedSignalFilter();
+            const decision = rowDecision(row);
+            if (!filter) return isLongSignal(row) || isSellSignal(row);
+            if (filter === 'riskybuy') return row.riskyBuyCandidate === true;
+            if (filter === 'hold') return decision === 'hold' || (!isLongSignal(row) && !isSellSignal(row));
+            return decision === filter;
+        };
+        // Varsayılan karar ekranında yalnız eylem satırları vardır: Al/Güçlü Al/Sat/Güçlü Sat.
+        // Bekle, kullanıcı filtrede özellikle seçtiğinde açılır.
+        const middayReady = new Date().getHours() >= 12;
+        const displayRows = showOutcome ? rows : (controlKind === 'midday' && !middayReady ? [] : rows.filter(matchesSelectedSignal));
+        const tacticalCount = displayRows.filter((row) => (signalOf(row).text || '').toLocaleLowerCase('tr-TR').includes('teyit')).length;
+        const riskyCount = displayRows.filter((row) => row.riskyBuyCandidate).length;
+        const buyCount = displayRows.filter(isLongSignal).length;
+        const sellCount = displayRows.filter(isSellSignal).length;
+        const decisionSummary = showOutcome ? '' : (controlKind === 'midday' && !middayReady
+            ? `<div class="decision-empty"><strong>12:15'İ BEKLE</strong><span>Öğle sonrası planı, günün ilk bölümündeki fiyat/hacim hareketi değerlendirilmeden açılmaz.</span></div>`
+            : displayRows.length === 0
+            ? `<div class="decision-empty"><strong>${selectedSignalFilter() === 'hold' ? 'BEKLE SATIRI YOK' : (selectedSignalFilter() === 'riskybuy' ? 'RİSKLİ AL ADAYI YOK' : (isToday ? 'BUGÜN İŞLEM YOK' : 'YARIN İÇİN İŞLEM YOK'))}</strong><span>${selectedSignalFilter() === 'hold' ? 'Bu görünümde Bekle durumundaki katılım hissesi yok.' : (selectedSignalFilter() === 'riskybuy' ? 'Teknik eşiği gevşek olsa da temel risk kontrollerini geçen aday yok.' : 'Bu anda Al veya Sat üreten bir kurulum bulunmadı; zayıf tahmin eklenmez.')}</span></div>`
+            : `<div class="decision-ready"><strong>${riskyCount ? `${riskyCount} Riskli Al adayı` : `${buyCount ? `${buyCount} Al / teyit` : ''}${buyCount && sellCount ? ' · ' : ''}${sellCount ? `${sellCount} Sat / risk` : ''}`}${tacticalCount ? ` · ${tacticalCount} teyit bekliyor` : ''}</strong><span>${riskyCount ? 'Riskli Al varsayılan Al değildir; 14:00 fiyat/hacim teyidi olmadan işlem yapılmaz.' : (tacticalCount ? 'Teyit Bekle, henüz Al emri değildir; saati gelince fiyat/hacim olumlu kalırsa değerlendirilir.' : 'Alış veya çıkış öncesi aracı kurum fiyatıyla tekrar teyit et.')}</span></div>`);
+
+        const orderedRows = [...displayRows].sort((a, b) => {
             if (showOutcome) {
                 const oa = a.predictionOutcome === 'hit' ? 0 : a.predictionOutcome === 'miss' ? 1 : 2;
                 const ob = b.predictionOutcome === 'hit' ? 0 : b.predictionOutcome === 'miss' ? 1 : 2;
@@ -1701,18 +1694,19 @@
         });
 
         container.innerHTML = `
+            ${decisionSummary}
             ${outcomeSummary}
-            <div class="table-responsive">
+            ${displayRows.length === 0 && !showOutcome ? '' : `<div class="table-responsive">
                 <table class="table table-sm align-middle mb-0 katilim-board-table">
                     <thead>
                         <tr>
                             <th>Hisse</th>
-                            <th class="text-end">Açılış</th>
+                            <th class="text-end">Önceki kapanış</th>
                             <th class="text-end">Fiyat</th>
                             <th class="text-end day-pct-col">${dayPctHeaderHtml()}</th>
                             <th class="text-center">${isToday ? 'Anlık karar' : 'Yarın karar'}</th>
-                            ${isToday ? '<th class="text-center">İşlem saati</th>' : '<th class="text-center">Alış</th><th class="text-center">Satış</th>'}
-                            <th class="text-center">${showOutcome ? 'Sonuç' : (isToday ? '18:00 tahmini' : 'Yarın kapanış')}</th>
+                            ${isToday ? '<th class="text-center">İşlem planı</th>' : '<th class="text-center">Alış</th><th class="text-center">Satış</th>'}
+                            <th class="text-center">${showOutcome ? 'Sonuç' : (isToday ? 'Tahmini kapanış' : 'Yarın kapanış')}</th>
                             <th class="text-center">Neden</th>
                         </tr>
                     </thead>
@@ -1771,7 +1765,7 @@
                             const tomorrowBuy = tomorrowSignal.includes('al') && !tomorrowSignal.includes('değil') && !tomorrowSignal.includes('degil');
                             const timeCols = isToday ? `
                                 <td class="text-center katilim-timing-cell">
-                                    ${row.todayTimingConfirmed
+                                    ${(row.todayTimingConfirmed || row.riskyBuyCandidate)
                                         ? `<span class="katilim-time buy">${escapeHtml(row.todayBuyAt || '—')}</span>${row.todaySellAt && row.todaySellAt !== '—' ? ` <span class="text-muted">→</span> <span class="katilim-time sell">${escapeHtml(row.todaySellAt)}</span>` : ''}`
                                         : `<span class="text-muted">${escapeHtml(row.todayBuyAt || 'İşlem yok')}</span>`}
                                     <div class="small text-muted mt-1">${escapeHtml(row.todayTimingNote || '')}</div>
@@ -1808,8 +1802,8 @@
                         }).join('')}
                     </tbody>
                 </table>
-            </div>
-            <p class="small text-muted mt-2 mb-0">AL = almayı düşün. SAT ŞİMDİ = sat sınırına geldi. Sat sınırı geçmişe göredir — garanti değil.</p>`;
+            </div>`}
+            <p class="small text-muted mt-2 mb-0">Al yalnız geçmiş kanıt eşiğini geçen kurulumlarda görünür. Geçmiş sonuçlar gelecek getiri garantisi değildir.</p>`;
         wireWhyPopups(container);
     }
 
@@ -2122,6 +2116,32 @@
     if (refreshNowBtn) {
         refreshNowBtn.addEventListener('click', () => {
             refreshDashboard(true);
+        });
+    }
+
+    const recommendationFilterSelect = document.getElementById('recommendationFilterSelect');
+    if (recommendationFilterSelect) {
+        recommendationFilterSelect.addEventListener('change', () => {
+            // Filtre düğmesini bekletme: seçim anında mevcut tabloyu değiştir,
+            // ardından aynı filtreyle güncel API verisini arka planda al.
+            config.recommendationFilter = recommendationFilterSelect.value || '';
+            if (lastDashboardData) {
+                renderParticipationBoard(lastDashboardData);
+            }
+
+            try {
+                const url = new URL(window.location.href);
+                if (config.recommendationFilter) {
+                    url.searchParams.set('recommendationFilter', config.recommendationFilter);
+                } else {
+                    url.searchParams.delete('recommendationFilter');
+                }
+                window.history.replaceState({}, '', url);
+            } catch {
+                // URL güncellenemese de filtre işlevi devam eder.
+            }
+
+            refreshDashboard(false);
         });
     }
 

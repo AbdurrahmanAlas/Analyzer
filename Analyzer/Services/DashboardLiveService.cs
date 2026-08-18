@@ -23,6 +23,7 @@ public sealed class DashboardLiveService : IDashboardLiveService
     };
 
     private readonly IMemoryCache _cache;
+    private readonly IInstantQuoteService _instantQuoteService;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IConfiguration _configuration;
     private readonly ILogger<DashboardLiveService> _logger;
@@ -30,11 +31,13 @@ public sealed class DashboardLiveService : IDashboardLiveService
 
     public DashboardLiveService(
         IMemoryCache cache,
+        IInstantQuoteService instantQuoteService,
         IServiceScopeFactory scopeFactory,
         IConfiguration configuration,
         ILogger<DashboardLiveService> logger)
     {
         _cache = cache;
+        _instantQuoteService = instantQuoteService;
         _scopeFactory = scopeFactory;
         _configuration = configuration;
         _logger = logger;
@@ -211,6 +214,61 @@ public sealed class DashboardLiveService : IDashboardLiveService
         // diye gösterilmez. Yahoo/sağlayıcı bugünün mumunu verene kadar panel
         // hazırlanıyor durumuna geçer.
         return dashboard.AnalysisDate.Date >= selectedDate.Date;
+    }
+
+    public async Task RefreshLiveDisplayQuotesAsync(
+        StockAnalysisDashboard dashboard,
+        CancellationToken cancellationToken = default)
+    {
+        if (!BistMarketHours.IsSessionOpen() || dashboard.Results.Count == 0)
+        {
+            return;
+        }
+
+        // Analiz mumları ile ekran fiyatı farklı sağlayıcılardan veya farklı
+        // dakikalardan gelebilir. Gün % mutlaka aynı Yahoo kotasyonundaki
+        // önceki kapanış + son fiyattan hesaplanır; açılış alanında da bu baz
+        // gösterilir. Böylece karışık mumlardan sahte yüzde üretilmez.
+        await Parallel.ForEachAsync(
+            dashboard.Results,
+            new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = cancellationToken },
+            async (result, ct) =>
+            {
+                var key = $"display-quote-v1-{result.Symbol}";
+                if (!_cache.TryGetValue(key, out InstantQuoteResponse? quote))
+                {
+                    try
+                    {
+                        quote = await _instantQuoteService.GetLiveQuoteAsync(result.Symbol, ct);
+                        if (quote is not null)
+                        {
+                            _cache.Set(key, quote, TimeSpan.FromSeconds(20));
+                        }
+                    }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch
+                    {
+                        return;
+                    }
+                }
+
+                if (quote is null || quote.Close <= 0 || quote.PreviousClose <= 0)
+                {
+                    return;
+                }
+
+                result.Close = quote.Close;
+                result.Open = quote.PreviousClose;
+                result.PreviousClose = quote.PreviousClose;
+                result.SessionDayChangePercent = quote.SessionDayChangePercent;
+                result.AnalysisDate = BistMarketHours.GetSessionDate();
+                result.IsTodayBar = true;
+            });
+
+        dashboard.AnalyzedAt = DateTime.Now;
     }
 
     private async Task<StockAnalysisDashboard> TryCompleteParticipationFromAllStocksAsync(

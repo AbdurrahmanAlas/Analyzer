@@ -37,7 +37,9 @@ namespace Analyzer.Pages
         public bool OnlyParticipationCompliant { get; set; }
 
         [BindProperty(SupportsGet = true)]
-        public SignalRecommendation? RecommendationFilter { get; set; }
+        // "Riskli Al" ayrı bir görünüm modudur; gerçek karar enumu değildir.
+        // Böylece normal Al eşiği gevşetilmeden isteğe bağlı gösterilir.
+        public string? RecommendationFilter { get; set; }
 
         public IReadOnlyList<StockAnalysisResult> FilteredResults { get; private set; } =
             Array.Empty<StockAnalysisResult>();

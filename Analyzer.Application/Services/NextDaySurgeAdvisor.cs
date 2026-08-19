@@ -11,9 +11,9 @@ public static class NextDaySurgeAdvisor
 {
     public const decimal TargetMovePercent5 = 5m;
     public const decimal TargetMovePercent2 = 1m;
-    public const decimal MinHistoricalHitRatePercent = 60m;
-    public const decimal MinHistoricalHitRatePercentMild = 55m;
-    public const int MinHistoricalSamples = 5;
+    public const decimal MinHistoricalHitRatePercent = ValidatedSignalGate.MinimumHitRatePercent;
+    public const decimal MinHistoricalHitRatePercentMild = ValidatedSignalGate.MinimumHitRatePercent;
+    public const int MinHistoricalSamples = ValidatedSignalGate.MinimumSamples;
     public const int LookbackBars = 120;
 
     /// <summary>Geriye uyum — %5 hedef.</summary>
@@ -50,16 +50,29 @@ public static class NextDaySurgeAdvisor
         var (hits, samples) = MeasureHitRate(prices, signalIndex, targetMovePercent);
         var hitRate = samples == 0 ? 0m : Math.Round(100m * hits / samples, 1);
         var reasons = BuildReasons(prices, signalIndex);
+        var evidence = ValidatedSignalGate.Evaluate(hitRate, samples);
         var confidence = Math.Clamp(
-            (int)Math.Round(hitRate <= 0 ? 55 : hitRate)
-            + Math.Min(10, Math.Max(0, samples - MinHistoricalSamples)),
-            55,
-            95);
+            (int)Math.Round(evidence.WilsonLowerBoundPercent + (evidence.IsStrong ? 15m : 10m)),
+            25,
+            90);
 
         reasons.Insert(0,
             samples > 0
                 ? $"Geçmiş isabet %{hitRate:N0} ({hits}/{samples}) — ertesi gün ≥+%{targetMovePercent:N0}."
                 : $"Kurulum geçti · ertesi gün ≥+%{targetMovePercent:N0} (örnek sınırlı).");
+
+        if (!evidence.IsVerified)
+        {
+            reasons.Insert(0, evidence.Summary);
+            return new SurgeResult(
+                false,
+                confidence,
+                hitRate,
+                samples,
+                targetMovePercent,
+                $"Teknik kurulum var fakat geçmiş doğrulama yetersiz: %{hitRate:N0} ({samples} örnek).",
+                reasons.Take(5).ToList());
+        }
 
         return new SurgeResult(
             true,

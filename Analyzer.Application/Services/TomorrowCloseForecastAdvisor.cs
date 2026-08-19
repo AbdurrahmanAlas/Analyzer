@@ -37,7 +37,8 @@ public static class TomorrowCloseForecastAdvisor
         else if (day > 5m) score -= 6m; // gün sonu peşinden koşma filtresi
         else if (day < -3.5m) score -= 4m;
 
-        var historicalHit = ResolveHistoricalHit(stock);
+        var evidence = ResolveEvidence(stock);
+        var historicalHit = evidence.HitRatePercent;
         if (historicalHit > 0)
         {
             score += Math.Clamp((historicalHit - 50m) * 0.20m, -4m, 7m);
@@ -61,7 +62,6 @@ public static class TomorrowCloseForecastAdvisor
 
         score = Math.Clamp(score, 0m, 100m);
         var confidence = Math.Clamp((int)Math.Round(50m + (score - 50m) * 0.72m), 25, 88);
-        var evidence = ResolveEvidence(stock);
         var recommendation = Map(score, evidence, stock);
 
         var rangeBoost = Math.Clamp((confidence - 60m) / 50m, 0m, 0.45m);
@@ -106,17 +106,15 @@ public static class TomorrowCloseForecastAdvisor
 
     private static ValidatedSignalGate.Verdict ResolveEvidence(StockAnalysisResult stock)
     {
-        var useSurge = stock.NextDaySurgeHitRatePercent >= stock.NextDayPlus2HitRatePercent;
-        var hit = useSurge ? stock.NextDaySurgeHitRatePercent : stock.NextDayPlus2HitRatePercent;
-        var samples = useSurge ? stock.NextDaySurgeSampleCount : stock.NextDayPlus2SampleCount;
-        return ValidatedSignalGate.Evaluate(hit, samples);
-    }
-
-    private static decimal ResolveHistoricalHit(StockAnalysisResult stock)
-    {
-        if (stock.NextDaySurgeHitRatePercent > 0) return stock.NextDaySurgeHitRatePercent;
-        if (stock.NextDayPlus2HitRatePercent > 0) return stock.NextDayPlus2HitRatePercent;
-        if (stock.OpportunityHitRatePercent > 0) return stock.OpportunityHitRatePercent;
-        return 0m;
+        return new[]
+            {
+                ValidatedSignalGate.Evaluate(stock.NextDaySurgeHitRatePercent, stock.NextDaySurgeSampleCount),
+                ValidatedSignalGate.Evaluate(stock.NextDayPlus2HitRatePercent, stock.NextDayPlus2SampleCount)
+            }
+            .OrderByDescending(x => x.IsVerified)
+            .ThenByDescending(x => x.IsStrong)
+            .ThenByDescending(x => x.WilsonLowerBoundPercent)
+            .ThenByDescending(x => x.SampleCount)
+            .First();
     }
 }

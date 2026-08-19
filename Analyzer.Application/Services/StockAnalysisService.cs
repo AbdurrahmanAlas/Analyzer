@@ -127,6 +127,7 @@ public sealed class StockAnalysisService : IStockAnalysisService
                     result.PredictionOutcome = outcome.Code;
                     result.PredictionOutcomeText = outcome.Text;
                     result.OutcomeReturnPercent = outcome.NextDayReturnPercent;
+                    result.OutcomeTradeReturnPercent = outcome.TradableReturnPercent;
                 }
                 else
                 {
@@ -259,6 +260,7 @@ public sealed class StockAnalysisService : IStockAnalysisService
             Close = Math.Round(latest.Close, 2),
             PreviousClose = Math.Round(previousClose, 2),
             Volume = latest.Volume,
+            AverageVolume20 = (long)Math.Round(prices.TakeLast(Math.Min(20, prices.Count)).Average(x => (decimal)x.Volume)),
             Rsi = scored.Rsi,
             Macd = scored.Macd,
             MacdSignal = scored.MacdSignal,

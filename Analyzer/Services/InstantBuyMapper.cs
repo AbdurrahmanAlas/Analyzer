@@ -43,9 +43,40 @@ public static class InstantBuyMapper
                 })
                 .ToList();
 
-            // Anlık kart yalnızca doğrulanmış Al adaylarını gösterir. Hareket
-            // eden ama kanıtı olmayan hisseler burada listeyi kirletmez.
-            items = strictItems.Take(8).ToList();
+            var strictSymbols = strictItems
+                .Select(x => x.Symbol)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var radarItems = dashboard.Results
+                .Where(x => x.ParticipationCompliance.IsCompliant && !strictSymbols.Contains(x.Symbol))
+                .Select(x => (Stock: x, Radar: EarlyMomentumRadar.Evaluate(x)))
+                .Where(x => x.Radar.IsCandidate)
+                .OrderByDescending(x => x.Radar.IsStrong)
+                .ThenByDescending(x => x.Radar.Score)
+                .ThenByDescending(x => x.Stock.SessionDayChangePercent ?? 0m)
+                .Take(8)
+                .Select(x =>
+                {
+                    var item = MapItem(x.Stock);
+                    item.Signal = x.Radar.IsStrong ? "Güçlü Erken Radar" : "Erken Radar";
+                    item.SignalKey = "EarlyWatch";
+                    item.SignalBadge = x.Radar.IsStrong ? "bg-info text-dark" : "bg-warning text-dark";
+                    item.ActionText = "ERKEN RADAR";
+                    item.Summary = x.Radar.Summary;
+                    item.BuyAt = "Teyit bekle";
+                    item.SellAt = null;
+                    item.PeakHint = "Al değil · fiyat/hacim teyidi bekle";
+                    item.IsEarlyRadar = true;
+                    item.EarlyRadarScore = x.Radar.Score;
+                    item.FromOpenPercent = x.Radar.FromOpenPercent;
+                    item.VolumePace = x.Radar.VolumePace;
+                    return item;
+                })
+                .ToList();
+
+            items = strictItems.Take(8)
+                .Concat(radarItems)
+                .Take(12)
+                .ToList();
         }
         else
         {
@@ -78,6 +109,7 @@ public static class InstantBuyMapper
         var strongCount = items.Count(x => x.SignalKey == nameof(SignalRecommendation.StrongBuy));
         var buyCount = items.Count(x =>
             x.SignalKey is nameof(SignalRecommendation.Buy) or nameof(SignalRecommendation.StrongBuy));
+        var radarCount = items.Count(x => x.IsEarlyRadar);
         string verdict;
         string headline;
         string detail;
@@ -103,10 +135,14 @@ public static class InstantBuyMapper
         else
         {
             verdict = "Bekle";
-            headline = useToday
+            headline = useToday && radarCount > 0
+                ? $"ERKEN RADAR — {radarCount} hisse"
+                : useToday
                 ? "BEKLE — bugün katılım Al yok"
                 : "BEKLE — yarın katılım Al planı yok";
-            detail = useToday
+            detail = useToday && radarCount > 0
+                ? "Hareket erken yakalandı; henüz Al değil. Fiyat ve hacim teyidi bekleniyor."
+                : useToday
                 ? "Seans açık; katılım Al gelince tabloda görünür."
                 : "Yarın planı oluşunca tabloda listelenir.";
         }

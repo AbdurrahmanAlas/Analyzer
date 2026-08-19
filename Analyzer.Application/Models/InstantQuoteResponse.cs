@@ -8,6 +8,10 @@ public sealed class InstantQuoteResponse
 
     public decimal PreviousClose { get; set; }
 
+    public decimal SessionOpen { get; set; }
+
+    public long SessionVolume { get; set; }
+
     public decimal? SessionDayChangePercent { get; set; }
 
     public DateTime FetchedAt { get; set; }

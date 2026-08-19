@@ -20,6 +20,8 @@ public sealed class BacktestDashboard
 
     public decimal WorstReturnPercent { get; set; }
 
+    public decimal RoundTripCostPercent { get; set; }
+
     public IReadOnlyList<BacktestTradeResult> RecentSignals { get; set; } = Array.Empty<BacktestTradeResult>();
 
     public IReadOnlyList<BacktestSymbolSummary> SymbolSummaries { get; set; } =

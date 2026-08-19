@@ -42,6 +42,8 @@ public sealed class InstantQuoteService : IInstantQuoteService
                     Symbol = normalized,
                     Close = yahoo.Value.Price,
                     PreviousClose = yahoo.Value.PreviousClose,
+                    SessionOpen = yahoo.Value.Open,
+                    SessionVolume = yahoo.Value.Volume,
                     SessionDayChangePercent = yahoo.Value.DayChangePercent,
                     FetchedAt = DateTime.Now,
                     Source = "Yahoo"
@@ -91,6 +93,8 @@ public sealed class InstantQuoteService : IInstantQuoteService
                 Symbol = normalized,
                 Close = latest.Close,
                 PreviousClose = previous.Close,
+                SessionOpen = latest.Open,
+                SessionVolume = latest.Volume,
                 SessionDayChangePercent = dayPct,
                 FetchedAt = DateTime.Now,
                 Source = "IsYatirim"

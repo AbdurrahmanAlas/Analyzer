@@ -9,15 +9,17 @@
         <p class="text-uppercase text-muted small mb-1">Geçmiş Performans Testi</p>
         <h1 class="display-6 mb-2">Sinyal Backtest Paneli</h1>
         <p class="text-muted mb-0">
-            Skoru @Model.Dashboard.MinimumScore ve üstü olan geçmiş sinyallerin @Model.Dashboard.HorizonTradingDays işlem günü sonraki performansını ölçer.
+            Skoru @Model.Dashboard.MinimumScore ve üstü olan geçmiş sinyallerin uygulanabilir, masraf sonrası performansını ölçer.
         </p>
     </div>
     <a class="btn btn-outline-primary" asp-page="/Index">Güncel Analize Dön</a>
 </div>
 
 <div class="alert alert-info" role="alert">
-    <strong>Nasıl ölçülür:</strong> Skor ≥ minimum olan günde alınıp, seçilen işlem günü sonra kapanışa göre getiri hesaplanır.
-    Başarı = getiri &gt; 0. Aynı hissede vade bitmeden yeni işlem açılmaz (çakışma yok).
+    <strong>Nasıl ölçülür:</strong> Sinyal kapanışta oluştuktan sonra izleyen işlem günü açılışından alım,
+    seçilen vade sonunda kapanıştan satış varsayılır. Getiriden toplam
+    <strong>%@Model.Dashboard.RoundTripCostPercent.ToString("N2") işlem maliyeti</strong> düşülür.
+    Başarı = net getiri &gt; 0. Aynı hissede vade bitmeden yeni işlem açılmaz.
     Sonuç gelecek başarıyı garanti etmez. Güncel sinyaller için
     <a class="alert-link" asp-page="/Index">Analiz</a>.
 </div>
@@ -76,7 +78,7 @@
     <div class="col-md-3">
         <div class="card h-100 shadow-sm">
             <div class="card-body">
-                <div class="text-muted small">Ortalama Getiri</div>
+                <div class="text-muted small">Net Ortalama Getiri</div>
                 <div class="display-6 @IndexModel.GetReturnClass(Model.Dashboard.AverageReturnPercent)">
                     @Model.Dashboard.AverageReturnPercent.ToString("N2")%
                 </div>
@@ -237,7 +239,7 @@
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
         <h2 class="h4 mb-0">Son Tamamlanmış Backtest Sinyalleri</h2>
         <span class="text-muted small">
-            Giriş tarihi + @Model.Dashboard.HorizonTradingDays işlem günü sonucu bilinen kayıtlar
+            Sinyal sonrası ilk açılış + @Model.Dashboard.HorizonTradingDays işlem günü sonucu bilinen kayıtlar
         </span>
     </div>
 
@@ -260,7 +262,8 @@
                 {
                     <tr>
                         <td>
-                            @trade.SignalDate.ToString("dd.MM.yyyy")
+                            Sinyal: @trade.SignalDate.ToString("dd.MM.yyyy")
+                            <div class="text-muted small">Giriş: @trade.EntryDate.ToString("dd.MM.yyyy")</div>
                             <div class="text-muted small">Çıkış: @trade.ExitDate.ToString("dd.MM.yyyy")</div>
                         </td>
                         <td>

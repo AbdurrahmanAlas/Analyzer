@@ -65,4 +65,12 @@ public sealed class InstantBuyItem
 
     /// <summary>Tabloda sat sınırı — örn. +%3,9 sonrası düşer, daha yükselmez</summary>
     public string PeakHint { get; set; } = "—";
+
+    public bool IsEarlyRadar { get; set; }
+
+    public int EarlyRadarScore { get; set; }
+
+    public decimal FromOpenPercent { get; set; }
+
+    public decimal VolumePace { get; set; }
 }

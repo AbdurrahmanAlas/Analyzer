@@ -263,6 +263,8 @@ public sealed class DashboardLiveService : IDashboardLiveService
                 result.Close = quote.Close;
                 result.Open = quote.PreviousClose;
                 result.PreviousClose = quote.PreviousClose;
+                result.SessionOpenPrice = quote.SessionOpen > 0 ? quote.SessionOpen : null;
+                result.LiveSessionVolume = quote.SessionVolume > 0 ? quote.SessionVolume : null;
                 result.SessionDayChangePercent = quote.SessionDayChangePercent;
                 result.AnalysisDate = BistMarketHours.GetSessionDate();
                 result.IsTodayBar = true;

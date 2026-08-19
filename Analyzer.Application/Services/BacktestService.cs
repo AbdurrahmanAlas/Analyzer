@@ -9,6 +9,7 @@ public sealed class BacktestService : IBacktestService
 {
     private const int HistoricalTradingDays = 420;
     private const int MinimumAnalysisWindow = 220;
+    private const decimal RoundTripCostPercent = 0.30m;
 
     private readonly IMarketDataProvider _marketDataProvider;
     private readonly IParticipationComplianceProvider _participationComplianceProvider;
@@ -82,23 +83,28 @@ public sealed class BacktestService : IBacktestService
                         continue;
                     }
 
-                    // Gercekci olcum: ayni hisse icin vade bitmeden yeni sinyal acma
-                    var entry = orderedPrices[index];
+                    // Sinyal kapanıştan sonra bilinir; giriş izleyen işlem günü açılışından yapılır.
+                    var signal = orderedPrices[index];
+                    var entry = orderedPrices[index + 1];
                     var exit = orderedPrices[index + horizonTradingDays];
-                    var returnPercent = entry.Close == 0
+                    var entryPrice = entry.Open > 0 ? entry.Open : entry.Close;
+                    var grossReturnPercent = entryPrice == 0
                         ? 0
-                        : ((exit.Close - entry.Close) / entry.Close) * 100;
+                        : ((exit.Close - entryPrice) / entryPrice) * 100;
+                    var returnPercent = grossReturnPercent - RoundTripCostPercent;
 
                     localTrades.Add(new BacktestTradeResult
                     {
                         Symbol = stock.Symbol,
                         Name = stock.Name,
                         Sector = stock.Sector,
-                        SignalDate = entry.Date,
+                        SignalDate = signal.Date,
+                        EntryDate = entry.Date,
                         ExitDate = exit.Date,
-                        EntryPrice = Math.Round(entry.Close, 2),
+                        EntryPrice = Math.Round(entryPrice, 2),
                         ExitPrice = Math.Round(exit.Close, 2),
                         ReturnPercent = Math.Round(returnPercent, 2),
+                        GrossReturnPercent = Math.Round(grossReturnPercent, 2),
                         Score = score,
                         Recommendation = recommendation
                     });
@@ -151,6 +157,7 @@ public sealed class BacktestService : IBacktestService
             AverageReturnPercent = trades.Count == 0 ? 0 : Math.Round(trades.Average(x => x.ReturnPercent), 2),
             BestReturnPercent = trades.Count == 0 ? 0 : Math.Round(trades.Max(x => x.ReturnPercent), 2),
             WorstReturnPercent = trades.Count == 0 ? 0 : Math.Round(trades.Min(x => x.ReturnPercent), 2),
+            RoundTripCostPercent = RoundTripCostPercent,
             RecentSignals = trades
                 .OrderByDescending(x => x.SignalDate)
                 .ThenByDescending(x => x.Score)

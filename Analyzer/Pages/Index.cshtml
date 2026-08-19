@@ -5,10 +5,11 @@
     var sessionOpen = Model.IsSessionOpen;
 }
 
-<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4 panel-hero">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4 panel-hero analyzer-hero">
     <div>
-        <h1 class="h3 mb-1">Analiz</h1>
-        <p class="text-muted mb-0 small" id="panelHeroSub">Katılım · Al / Sat · tahmini % · isabet</p>
+        <span class="eyebrow">CANLI KARAR DESTEK PANELİ</span>
+        <h1 class="h3 mb-1">Piyasa radarı</h1>
+        <p class="mb-0 small hero-sub" id="panelHeroSub">Katılım · doğrulanmış sinyal · tahmini yön · geçmiş isabet</p>
     </div>
     <div class="text-end">
         <div class="text-muted small">Son analiz</div>
@@ -198,6 +199,25 @@
             <div id="opportunityPlanTable">
                 <div class="alert alert-light mb-0">Yükleniyor…</div>
             </div>
+        </div>
+    </div>
+</section>
+
+<section class="mb-4 d-none" id="historicalOutcomeSection" aria-live="polite">
+    <div class="card historical-outcome-card border-0">
+        <div class="card-body">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <div>
+                    <span class="eyebrow-dark">GEÇMİŞ GÜN DENETİMİ</span>
+                    <h2 class="h5 mb-0">Tahminler ne kadar tuttu?</h2>
+                </div>
+                <span class="historical-cost-badge">Maliyet: %0,30</span>
+            </div>
+            <div class="historical-metric-grid" id="historicalOutcomeSummary"></div>
+            <p class="small text-muted mb-0 mt-3">
+                Yakalama: ertesi gün en az %0,30 yükselen hisseler içinde önceden Al denilenler.
+                Net sonuç: Al sinyalinden sonraki açılış–kapanış getirisi, eşit ağırlık ve %0,30 toplam maliyet varsayımı.
+            </p>
         </div>
     </div>
 </section>

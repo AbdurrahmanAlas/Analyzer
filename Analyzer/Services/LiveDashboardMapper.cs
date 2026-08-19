@@ -167,6 +167,7 @@ public static class LiveDashboardMapper
             SelectedControlDate = selected.ToString("yyyy-MM-dd"),
             SelectedControlKind = kind,
             ShowPredictionOutcome = showOutcome,
+            HistoricalSummary = BuildHistoricalSummary(dashboard.Results, showOutcome),
             ControlDates = controlOptions
                 .Select(o => new ControlDateDto
                 {
@@ -239,11 +240,52 @@ public static class LiveDashboardMapper
             PredictionOutcome = stock.PredictionOutcome,
             PredictionOutcomeText = stock.PredictionOutcomeText,
             OutcomeReturnPercent = stock.OutcomeReturnPercent,
+            OutcomeTradeReturnPercent = stock.OutcomeTradeReturnPercent,
             ProfitChainZone = stock.ProfitChainZone,
             ProfitChainLabel = stock.ProfitChainLabel,
             ProfitChainSummary = stock.ProfitChainSummary,
             ProfitChainTypicalPeakPercent = stock.ProfitChainTypicalPeakPercent,
             ProfitChainSuggestSell = stock.ProfitChainSuggestSell
+        };
+    }
+
+    private static HistoricalPredictionSummary BuildHistoricalSummary(
+        IReadOnlyList<StockAnalysisResult> results,
+        bool showOutcome)
+    {
+        if (!showOutcome)
+        {
+            return new HistoricalPredictionSummary();
+        }
+
+        var buySignals = results
+            .Where(x => x.SameDayRecommendation is SignalRecommendation.Buy or SignalRecommendation.StrongBuy)
+            .ToList();
+        var actualRisers = results
+            .Where(x => x.OutcomeReturnPercent >= PredictionOutcomeEvaluator.BuyHitThresholdPercent)
+            .ToList();
+        var captured = actualRisers.Count(x =>
+            x.SameDayRecommendation is SignalRecommendation.Buy or SignalRecommendation.StrongBuy);
+        var pricedTrades = buySignals
+            .Where(x => x.OutcomeTradeReturnPercent.HasValue)
+            .ToList();
+        var netReturns = pricedTrades
+            .Select(x => x.OutcomeTradeReturnPercent!.Value - HistoricalPredictionSummary.RoundTripCostPercent)
+            .ToList();
+
+        return new HistoricalPredictionSummary
+        {
+            BuySignalCount = buySignals.Count,
+            BuyRoseCount = buySignals.Count(x => x.OutcomeReturnPercent >= PredictionOutcomeEvaluator.BuyHitThresholdPercent),
+            BuyFellCount = buySignals.Count(x => x.OutcomeReturnPercent < PredictionOutcomeEvaluator.BuyHitThresholdPercent),
+            ActualRiserCount = actualRisers.Count,
+            CapturedRiserCount = captured,
+            CaptureRatePercent = actualRisers.Count == 0
+                ? 0m
+                : Math.Round(100m * captured / actualRisers.Count, 1),
+            NetTotalReturnPercent = netReturns.Count == 0 ? 0m : Math.Round(netReturns.Sum(), 2),
+            NetAverageReturnPercent = netReturns.Count == 0 ? 0m : Math.Round(netReturns.Average(), 2),
+            PricedTradeCount = netReturns.Count
         };
     }
 

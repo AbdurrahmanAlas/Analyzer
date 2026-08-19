@@ -73,6 +73,45 @@
         return `<span class="outcome-pill na">${escapeHtml(t)}</span>`;
     }
 
+    function renderHistoricalSummary(data) {
+        const section = document.getElementById('historicalOutcomeSection');
+        const container = document.getElementById('historicalOutcomeSummary');
+        if (!section || !container) return;
+
+        const show = isPastControl() && data && data.allStocksLoaded;
+        section.classList.toggle('d-none', !show);
+        if (!show) {
+            container.innerHTML = '';
+            return;
+        }
+
+        const s = data.historicalSummary || {};
+        const netTotal = Number(s.netTotalReturnPercent || 0);
+        const netAverage = Number(s.netAverageReturnPercent || 0);
+        const netTone = netTotal > 0 ? 'positive' : netTotal < 0 ? 'negative' : 'neutral';
+        container.innerHTML = `
+            <div class="historical-metric metric-blue">
+                <span>Önceden Al dedi</span>
+                <strong>${Number(s.buySignalCount || 0)}</strong>
+                <small>tüm takip listesinden</small>
+            </div>
+            <div class="historical-metric metric-green">
+                <span>Al sonuçları</span>
+                <strong>${Number(s.buyRoseCount || 0)} yükseldi</strong>
+                <small>${Number(s.buyFellCount || 0)} yükselmedi / düştü</small>
+            </div>
+            <div class="historical-metric metric-amber">
+                <span>Yükselenleri yakalama</span>
+                <strong>${Number(s.capturedRiserCount || 0)} / ${Number(s.actualRiserCount || 0)}</strong>
+                <small>%${formatNumber(s.captureRatePercent || 0, 1)} yakalama</small>
+            </div>
+            <div class="historical-metric metric-${netTone}">
+                <span>Maliyet sonrası sonuç</span>
+                <strong>${netTotal >= 0 ? '+' : ''}%${formatNumber(netTotal, 2)}</strong>
+                <small>${Number(s.pricedTradeCount || 0)} işlem · ort. ${netAverage >= 0 ? '+' : ''}%${formatNumber(netAverage, 2)}</small>
+            </div>`;
+    }
+
     function resetMacroNewsUi() {
         const gate = document.getElementById('macroNewsLazyGate');
         const content = document.getElementById('macroNewsContent');
@@ -117,7 +156,9 @@
     function buildApiUrl(includeAllStocks) {
         const params = new URLSearchParams();
         // İlk açılış: sadece katılım (hızlı). Tüm liste ayrı.
-        params.set('onlyParticipationCompliant', includeAllStocks ? String(!!config.onlyParticipationCompliant) : 'true');
+        params.set('onlyParticipationCompliant', includeAllStocks
+            ? String(isPastControl() ? false : !!config.onlyParticipationCompliant)
+            : 'true');
         params.set('includeAllStocks', includeAllStocks ? 'true' : 'false');
 
         if (config.recommendationFilter) {
@@ -231,6 +272,9 @@
 
     function instantActionBadge(item) {
         const action = (item.actionText || item.signal || 'İzle').toUpperCase();
+        if (item.isEarlyRadar || item.signalKey === 'EarlyWatch') {
+            return `<span class="badge early-radar-badge">ERKEN RADAR · ${Number(item.earlyRadarScore || 0)}</span>`;
+        }
         if (action.includes('SAT ŞİMDİ') || item.profitChainSuggestSell) {
             return `<span class="badge bg-danger">SAT ŞİMDİ</span>`;
         }
@@ -327,6 +371,7 @@
         const decisionStrip = document.getElementById('instantDecisionStrip');
         if (decisionStrip) {
             const actionableCount = items.filter((item) => item.signalKey === 'Buy' || item.signalKey === 'StrongBuy').length;
+            const radarCount = items.filter((item) => item.isEarlyRadar || item.signalKey === 'EarlyWatch').length;
             decisionStrip.innerHTML = `
                 <div class="instant-decision-metric">
                     <span class="instant-decision-label">VERİ KAYNAĞI</span>
@@ -336,9 +381,9 @@
                     <span class="instant-decision-label">DOĞRULANMIŞ AL</span>
                     <strong>${actionableCount ? `${actionableCount} hisse` : 'Yok · bekle'}</strong>
                 </div>
-                <div class="instant-decision-metric">
-                    <span class="instant-decision-label">KULLANIM</span>
-                    <strong>Al yoksa işlem yok</strong>
+                <div class="instant-decision-metric ${radarCount ? 'is-radar' : ''}">
+                    <span class="instant-decision-label">ERKEN RADAR</span>
+                    <strong>${radarCount ? `${radarCount} hareket` : 'Aday yok'}</strong>
                 </div>`;
         }
 
@@ -351,7 +396,10 @@
             } else {
                 const actionable = items.filter((item) => item.signalKey === 'Buy' || item.signalKey === 'StrongBuy');
                 if (actionable.length === 0) {
-                    tradeAlert.innerHTML = '<div class="instant-buy-detail instant-buy-detail--watch"><strong>İşlem yok.</strong> Geçmiş doğrulama eşiğini geçen Al adayı bulunmadı.</div>';
+                    const radar = items.filter((item) => item.isEarlyRadar || item.signalKey === 'EarlyWatch');
+                    tradeAlert.innerHTML = radar.length
+                        ? `<div class="instant-buy-detail instant-buy-detail--radar"><strong>Erken hareket yakalandı:</strong> ${radar.map((x) => escapeHtml(x.symbol)).join(', ')}. Bunlar Al değildir; geri çekilme ve hacim teyidi beklenir.</div>`
+                        : '<div class="instant-buy-detail instant-buy-detail--watch"><strong>İşlem yok.</strong> Geçmiş doğrulama eşiğini geçen Al adayı bulunmadı.</div>';
                 } else {
                 const schedule = actionable.slice(0, 3).map((item) =>
                     `<strong>${escapeHtml(item.symbol)}</strong>: ${escapeHtml(item.buyAt || '—')} Al → <strong>${escapeHtml(item.sellAt || '—')} Sat</strong>`).join(' · ');
@@ -393,6 +441,7 @@
                                 <td>
                                     <a class="fw-bold text-decoration-none" href="/Stocks/Details/${escapeHtml(item.symbol)}">${escapeHtml(item.symbol)}</a>
                                     <div class="small text-muted">${escapeHtml(item.name || '')}</div>
+                                    ${item.isEarlyRadar ? `<div class="early-radar-summary">${escapeHtml(item.summary || '')}</div>` : ''}
                                 </td>
                                 <td class="text-end fw-semibold">${formatNumber(item.close, 2)}</td>
                                 <td class="text-center">${instantActionBadge(item)}</td>
@@ -1178,6 +1227,8 @@
 
     function filterStocksForMode(stocks, data) {
         let list = Array.isArray(stocks) ? [...stocks] : [];
+        // Geçmiş denetimi filtrelenmez: kaçırılanlar dahil bütün hisseler görünmeli.
+        if (isPastControl()) return list;
         const signalFilter = config.recommendationFilter;
         if (signalFilter && signalFilter.toLowerCase() !== 'riskybuy') {
             list = list.filter((s) => {
@@ -1859,6 +1910,7 @@
         renderDailyTradePlan(data);
         renderStrongestBuys(data);
         renderOpportunityPlan(data);
+        renderHistoricalSummary(data);
         renderParticipationBoard(data);
         renderTodayPlan(data);
         // Tüm hisseler: ilk etapta çizme — kullanıcı tıklayınca
@@ -1922,7 +1974,9 @@
 
             const controller = new AbortController();
             const abortTimer = setTimeout(() => controller.abort(), 55000);
-            const response = await fetch(buildApiUrl(false), {
+            // Geçmiş gün denetiminde yakalama oranı için yalnız katılım değil,
+            // tüm takip listesi gerekir; bu nedenle otomatik olarak tam listeyi yükle.
+            const response = await fetch(buildApiUrl(isPastControl()), {
                 headers: { Accept: 'application/json' },
                 signal: controller.signal
             });

@@ -24,6 +24,12 @@ public sealed class StockAnalysisResult
 
     public long Volume { get; set; }
 
+    public long AverageVolume20 { get; set; }
+
+    public decimal? SessionOpenPrice { get; set; }
+
+    public long? LiveSessionVolume { get; set; }
+
     public decimal Rsi { get; set; }
 
     public decimal Macd { get; set; }
@@ -77,6 +83,9 @@ public sealed class StockAnalysisResult
     public string PredictionOutcomeText { get; set; } = string.Empty;
 
     public decimal? OutcomeReturnPercent { get; set; }
+
+    /// <summary>Al sinyali için ertesi gün açılış-kapanış uygulanabilir brüt getiri.</summary>
+    public decimal? OutcomeTradeReturnPercent { get; set; }
 
     /// <summary>Aynı gün Al kurulumu geçmiş isabet % (hedef ≥+0.8).</summary>
     public decimal SameDayHitRatePercent { get; set; }

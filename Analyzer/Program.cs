@@ -391,6 +391,11 @@ app.MapGet("/api/dashboard/instant-buy", async (
             asOfDate: selected,
             forceRefresh: fresh == true);
 
+        if (!isPending && kind == "today" && BistMarketHours.IsSessionOpen())
+        {
+            await liveService.RefreshLiveDisplayQuotesAsync(dashboard, cancellationToken);
+        }
+
         var response = InstantBuyMapper.Map(
             dashboard,
             fromCache,

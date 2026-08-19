@@ -87,7 +87,7 @@ public sealed class YahooFinanceMarketDataProvider : IMarketDataProvider
     }
 
     /// <summary>Seans icinde guncel fiyat ve gun % (Yahoo canli).</summary>
-    public async Task<(decimal Price, decimal PreviousClose, decimal DayChangePercent)?> TryGetLiveSessionQuoteAsync(
+    public async Task<(decimal Price, decimal PreviousClose, decimal Open, long Volume, decimal DayChangePercent)?> TryGetLiveSessionQuoteAsync(
         string symbol,
         CancellationToken cancellationToken = default)
     {
@@ -96,6 +96,13 @@ public sealed class YahooFinanceMarketDataProvider : IMarketDataProvider
         var response = await GetChartResponseWithRetryAsync(url, cancellationToken);
         var result = response?.Chart?.Result?.FirstOrDefault();
         var meta = result?.Meta;
+        var quote = result?.Indicators?.Quote?.FirstOrDefault();
+        var sessionOpen = meta?.RegularMarketOpen is > 0
+            ? Convert.ToDecimal(meta.RegularMarketOpen.Value, CultureInfo.InvariantCulture)
+            : quote?.Open?.FirstOrDefault(x => x is > 0) is double firstOpen
+                ? Convert.ToDecimal(firstOpen, CultureInfo.InvariantCulture)
+                : 0m;
+        var sessionVolume = quote?.Volume?.Where(x => x.HasValue).Sum(x => x!.Value) ?? 0L;
 
         // Yahoo son işlem gününün fiyatını kapalı seans boyunca taşıyabilir.
         // Bugünkü zaman damgası yoksa bunu canlı fiyat gibi sunmak yanıltıcı olur.
@@ -123,11 +130,10 @@ public sealed class YahooFinanceMarketDataProvider : IMarketDataProvider
             {
                 var prevDec = Convert.ToDecimal(prev, CultureInfo.InvariantCulture);
                 var dayPct = Math.Round((price - prevDec) / prevDec * 100m, 2);
-                return (Math.Round(price, 2), Math.Round(prevDec, 2), dayPct);
+                return (Math.Round(price, 2), Math.Round(prevDec, 2), Math.Round(sessionOpen, 2), sessionVolume, dayPct);
             }
         }
 
-        var quote = result?.Indicators?.Quote?.FirstOrDefault();
         if (quote?.Close is null || quote.Close.Count == 0)
         {
             return null;
@@ -157,7 +163,7 @@ public sealed class YahooFinanceMarketDataProvider : IMarketDataProvider
             }
 
             var dayPct = Math.Round((price - prevClose) / prevClose * 100m, 2);
-            return (Math.Round(price, 2), Math.Round(prevClose, 2), dayPct);
+            return (Math.Round(price, 2), Math.Round(prevClose, 2), Math.Round(sessionOpen, 2), sessionVolume, dayPct);
         }
 
         return null;

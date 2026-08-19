@@ -102,6 +102,31 @@ public sealed class LiveDashboardResponse
     public IReadOnlyList<ControlDateDto> ControlDates { get; set; } = Array.Empty<ControlDateDto>();
 
     public bool ShowPredictionOutcome { get; set; }
+
+    public HistoricalPredictionSummary HistoricalSummary { get; set; } = new();
+}
+
+public sealed class HistoricalPredictionSummary
+{
+    public const decimal RoundTripCostPercent = 0.30m;
+
+    public int BuySignalCount { get; set; }
+
+    public int BuyRoseCount { get; set; }
+
+    public int BuyFellCount { get; set; }
+
+    public int ActualRiserCount { get; set; }
+
+    public int CapturedRiserCount { get; set; }
+
+    public decimal CaptureRatePercent { get; set; }
+
+    public decimal NetTotalReturnPercent { get; set; }
+
+    public decimal NetAverageReturnPercent { get; set; }
+
+    public int PricedTradeCount { get; set; }
 }
 
 public sealed class ControlDateDto
@@ -245,6 +270,8 @@ public sealed class LiveStockRow
     public string PredictionOutcomeText { get; set; } = string.Empty;
 
     public decimal? OutcomeReturnPercent { get; set; }
+
+    public decimal? OutcomeTradeReturnPercent { get; set; }
 
     public string ProfitChainZone { get; set; } = string.Empty;
 

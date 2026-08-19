@@ -12,6 +12,8 @@ public sealed class BacktestTradeResult
 
     public DateTime SignalDate { get; set; }
 
+    public DateTime EntryDate { get; set; }
+
     public DateTime ExitDate { get; set; }
 
     public decimal EntryPrice { get; set; }
@@ -19,6 +21,8 @@ public sealed class BacktestTradeResult
     public decimal ExitPrice { get; set; }
 
     public decimal ReturnPercent { get; set; }
+
+    public decimal GrossReturnPercent { get; set; }
 
     public int Score { get; set; }
 

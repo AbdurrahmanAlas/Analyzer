@@ -25,12 +25,17 @@
             <label class="visually-hidden" for="horizonModeSelect">Görünüm</label>
             <select class="form-select form-select-sm" id="horizonModeSelect" name="horizonMode">
                 <option value="live" data-kind="live">Anlık Al</option>
+                <option value="morning" data-kind="morning">11:00 planı</option>
                 <option value="midday" data-kind="midday">Öğle sonrası plan</option>
                 @foreach (var opt in Analyzer.Application.BistMarketHours.GetControlDateOptions())
                 {
                     <option value="@opt.Date.ToString("yyyy-MM-dd")" data-kind="@opt.Kind">@opt.Label</option>
                 }
             </select>
+            <div class="d-flex justify-content-end gap-2 mt-2">
+                <button type="button" class="btn btn-sm btn-outline-light" data-plan-mode="morning">11:00 Planı</button>
+                <button type="button" class="btn btn-sm btn-light" data-plan-mode="midday">12:15 Planı</button>
+            </div>
             <div class="form-text text-end" id="horizonModeHint">Anlık Al, dün, bugün veya yarın seçin.</div>
         </div>
         <div class="mt-2 d-flex flex-column align-items-end gap-1">
@@ -130,7 +135,8 @@
                     <option value="">Tümü</option>
                     <option value="StrongBuy">Güçlü Al</option>
                     <option value="Buy">Al</option>
-                    <option value="RiskyBuy">Riskli Al</option>
+                    <option value="RiskyBuy">Kapanış +%2 adayı</option>
+                    <option value="SurgeRadar">Tavan / +%10 hareket radarı</option>
                     <option value="Hold">Bekle</option>
                     <option value="Sell">Sat</option>
                     <option value="StrongSell">Güçlü Sat</option>
@@ -243,7 +249,7 @@
     <div class="card shadow-sm border-0">
         <div class="card-body">
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-                <h2 class="h5 mb-0">Sinyal değişimleri</h2>
+                <h2 class="h5 mb-0">Teyitli sinyal değişimleri</h2>
                 <span class="badge @(sessionOpen ? "bg-success" : "bg-secondary")" id="sessionOpenBadge">
                     @(sessionOpen ? "Seans açık" : "Seans dışı")
                 </span>

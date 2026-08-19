@@ -149,7 +149,20 @@ public sealed class StockAnalysisResult
     /// </summary>
     public bool RiskyBuyCandidate { get; set; }
 
+    /// <summary>Riskli görünümdeki adayın kaynağı: teknik veya erken hareket radarı.</summary>
+    public string RiskyBuyLabel { get; set; } = "Riskli Al";
+
     public string RiskyBuySummary { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Seansın erken bölümündeki olağan dışı ivmeyi izleyen tavan/+%10 radarıdır.
+    /// İşlem sinyali, getiri hedefi veya olasılık değildir.
+    /// </summary>
+    public bool TenPercentRadarCandidate { get; set; }
+
+    public int TenPercentRadarScore { get; set; }
+
+    public string TenPercentRadarSummary { get; set; } = string.Empty;
 
     /// <summary>room | near | break | fade — kâr zinciri zirve bölgesi.</summary>
     public string ProfitChainZone { get; set; } = string.Empty;

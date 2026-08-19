@@ -24,7 +24,13 @@ public static class LiveDashboardMapper
         var controlOptions = BistMarketHours.GetControlDateOptions();
         var session = controlOptions.First(o => o.Kind == "today").Date;
         var selected = selectedControlDate?.Date ?? session;
-        var kind = controlOptions.FirstOrDefault(o => o.Date == selected)?.Kind ?? controlKind;
+        // Öğle sonrası, tarih seçimi değil ayrı bir gün içi kontrol modudur.
+        // Bugünün tarihi eşleşse bile "today"e geri düşürme.
+        var kind = string.Equals(controlKind, "midday", StringComparison.OrdinalIgnoreCase)
+            ? "midday"
+            : string.Equals(controlKind, "morning", StringComparison.OrdinalIgnoreCase)
+            ? "morning"
+            : controlOptions.FirstOrDefault(o => o.Date == selected)?.Kind ?? controlKind;
         var showOutcome = kind == "past";
 
         var filtered = DashboardFilters.Apply(
@@ -159,7 +165,7 @@ public static class LiveDashboardMapper
             SameDayBuyNote =
                 "Al ≥%55 · Güçlü Al ≥%65 · peşinden koşma +%3,5 (fırsat +%5,8). Yeşil günde gevşek kurulum. Garanti değil.",
             DailyTradePlan = dailyPlan,
-            ParticipationBoard = DailyTradePlanBuilder.BuildParticipationBoard(dashboard.Results, dailyPlan, macro),
+            ParticipationBoard = DailyTradePlanBuilder.BuildParticipationBoard(dashboard.Results, dailyPlan, macro, kind),
             MorningChecklist = DailyTradePlanBuilder.BuildMorningChecklist(dailyPlan),
             OpportunityNote =
                 "Fırsat: isabet ≥%55. Daha çok aday, daha yüksek hata riski. Garanti değil.",

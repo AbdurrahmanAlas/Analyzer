@@ -62,9 +62,9 @@ public static class InstantBuyMapper
                     item.SignalBadge = x.Radar.IsStrong ? "bg-info text-dark" : "bg-warning text-dark";
                     item.ActionText = "ERKEN RADAR";
                     item.Summary = x.Radar.Summary;
-                    item.BuyAt = "Teyit bekle";
+                    item.BuyAt = "Şimdi alma · 12:15 kontrol";
                     item.SellAt = null;
-                    item.PeakHint = "Al değil · fiyat/hacim teyidi bekle";
+                    item.PeakHint = "Şimdi alma · 12:15'te fiyat/hacim yeniden teyit edilir";
                     item.IsEarlyRadar = true;
                     item.EarlyRadarScore = x.Radar.Score;
                     item.FromOpenPercent = x.Radar.FromOpenPercent;

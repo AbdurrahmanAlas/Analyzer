@@ -274,7 +274,8 @@ public static class DailyTradePlanBuilder
     public static IReadOnlyList<ParticipationBoardRow> BuildParticipationBoard(
         IReadOnlyList<StockAnalysisResult> results,
         DailyTradePlan plan,
-        MacroNewsImpact? macroNews = null)
+        MacroNewsImpact? macroNews = null,
+        string intradayPlanMode = "today")
     {
         var planMap = plan.Buys.ToDictionary(b => b.Symbol, StringComparer.OrdinalIgnoreCase);
         var oppMap = plan.OpportunityBuys.ToDictionary(b => b.Symbol, StringComparer.OrdinalIgnoreCase);
@@ -291,6 +292,7 @@ public static class DailyTradePlanBuilder
                 var (gainText, hitText) = ResolveBoardMetrics(r, active, day);
                 var eod = ResolveEodForecast(r);
                 var tomorrowForecast = TomorrowCloseForecastAdvisor.Evaluate(r, macroNews);
+                var isPlus2Candidate = r.RiskyBuyCandidate && HasPlus2ClosePotential(r);
 
                 // Canlı aynı gün sinyali (Bugün kontrol)
                 var isRiskOnly = r.SameDayRecommendation is SignalRecommendation.Sell or SignalRecommendation.StrongSell;
@@ -364,6 +366,7 @@ public static class DailyTradePlanBuilder
                     tone = "tone-neutral";
                 }
 
+                var timing = ResolveTodayTiming(r, intradayPlanMode);
                 var row = new ParticipationBoardRow
                 {
                     Symbol = r.Symbol,
@@ -376,15 +379,21 @@ public static class DailyTradePlanBuilder
                     SameDayBadge = liveBadge,
                     SameDayDecision = r.SameDayRecommendation.ToString(),
                     RiskyBuyCandidate = r.RiskyBuyCandidate,
+                    RiskyBuyLabel = isPlus2Candidate
+                        ? r.RiskyBuyLabel
+                        : "Erken hareket radarı",
                     RiskyBuyNote = r.RiskyBuySummary,
+                    TenPercentRadarCandidate = r.TenPercentRadarCandidate,
+                    TenPercentRadarScore = r.TenPercentRadarScore,
+                    TenPercentRadarNote = r.TenPercentRadarSummary,
                     PlanSignalText = planText,
                     PlanSignalBadge = planBadge,
                     PlanBuyAt = active?.BuyAt ?? string.Empty,
                     PlanSellAt = active?.SellAt ?? string.Empty,
-                    TodayBuyAt = ResolveTodayTiming(r).BuyAt,
-                    TodaySellAt = ResolveTodayTiming(r).SellAt,
-                    TodayTimingNote = ResolveTodayTiming(r).Note,
-                    TodayTimingConfirmed = ResolveTodayTiming(r).Confirmed,
+                    TodayBuyAt = timing.BuyAt,
+                    TodaySellAt = timing.SellAt,
+                    TodayTimingNote = timing.Note,
+                    TodayTimingConfirmed = timing.Confirmed,
                     EodForecastText = eod.Text,
                     EodCloseEstimateText = eod.CloseEstimateText,
                     EodForecastNote = eod.Note,
@@ -743,7 +752,8 @@ public static class DailyTradePlanBuilder
     }
 
     private static (string BuyAt, string SellAt, string Note, bool Confirmed) ResolveTodayTiming(
-        StockAnalysisResult stock)
+        StockAnalysisResult stock,
+        string intradayPlanMode)
     {
         var day = stock.SessionDayChangePercent;
         var strongBuy = stock.SameDayRecommendation == SignalRecommendation.StrongBuy;
@@ -758,15 +768,32 @@ public static class DailyTradePlanBuilder
 
         if (stock.RiskyBuyCandidate)
         {
+            if (!HasPlus2ClosePotential(stock))
+            {
+                return ("Alma", "—", "Canlı tahmin aralığı +%2 eşiğine ulaşmıyor; yalnız izle.", false);
+            }
+
             var now = BistMarketHours.GetIstanbulNow().TimeOfDay;
             if (now >= new TimeSpan(16, 0, 0))
             {
                 return ("Alma", "—", "Riskli Al için gün sonuna yaklaşıldı; yeni pozisyon açma.", false);
             }
 
-            var buyAt = now < new TimeSpan(14, 0, 0) ? "14:00 riskli teyit" : "Şimdi riskli teyit";
+            var morningPlanReady = string.Equals(intradayPlanMode, "morning", StringComparison.OrdinalIgnoreCase)
+                && now >= new TimeSpan(11, 0, 0);
+            var middayPlanReady = string.Equals(intradayPlanMode, "midday", StringComparison.OrdinalIgnoreCase)
+                && now >= new TimeSpan(12, 15, 0);
+            var buyAt = morningPlanReady
+                ? "Şimdi al · riskli"
+                : middayPlanReady
+                    ? "Şimdi al · riskli"
+                    : now < new TimeSpan(12, 15, 0)
+                        ? "12:15 teyit bekle"
+                        : "Şimdi teyit et";
             return (buyAt, "17:25 çık",
-                "Riskli Al: yalnız fiyat/hacim olumlu kalırsa ve küçük pozisyonla değerlendir; tersine dönerse alma.", false);
+                morningPlanReady || middayPlanReady
+                    ? "Plan saati geldi: risk seviyesi yüksektir; kendi aracı kurumundaki fiyat/hacim tersine dönerse alma."
+                    : "Kapanış +%2 adayı: yalnız fiyat/hacim olumlu kalırsa değerlendir; tersine dönerse alma.", false);
         }
 
         var chasing = day is > 3m;
@@ -797,6 +824,19 @@ public static class DailyTradePlanBuilder
         var hit = stock.SameDayHitRatePercent;
         var scoreBoost = Math.Clamp((stock.Score - 60m) / 40m, -0.2m, 0.35m);
         var hitBoost = hit > 0 ? Math.Clamp((hit - 55m) / 100m, -0.1m, 0.25m) : 0m;
+
+        if (stock.RiskyBuyCandidate)
+        {
+            var day = stock.SessionDayChangePercent ?? 0m;
+            var remainingLow = Math.Max(0.2m, 0.25m + (stock.Score - 50m) / 80m);
+            var remainingHigh = Math.Max(0.6m, 0.8m + (stock.ShortHorizonScore - 47m) / 45m);
+            var endLow = Math.Round(day + remainingLow, 1);
+            var endHigh = Math.Round(day + remainingHigh, 1);
+            var candidateMidpoint = Math.Round((remainingLow + remainingHigh) / 2m, 2);
+            var candidateEstimate = Math.Round(stock.Close * (1m + candidateMidpoint / 100m), 2);
+            return ($"Gün sonu ≈ +%{endLow:N1} – +%{endHigh:N1}", $"₺{candidateEstimate:N2}",
+                "Kapanış tahmini teknik senaryodur; +%2 üzeri aralık olasılık veya garanti değildir.", "up");
+        }
 
         (decimal low, decimal high, string tone, string note) range = stock.SameDayRecommendation switch
         {
@@ -829,6 +869,15 @@ public static class DailyTradePlanBuilder
         var midpoint = Math.Round((low + high) / 2m, 2);
         var estimate = Math.Round(stock.Close * (1m + midpoint / 100m), 2);
         return (text, $"₺{estimate:N2}", range.note, range.tone);
+    }
+
+    private static bool HasPlus2ClosePotential(StockAnalysisResult stock)
+    {
+        var day = stock.SessionDayChangePercent ?? 0m;
+        var remainingHigh = Math.Max(
+            0.6m,
+            0.8m + (stock.ShortHorizonScore - 47m) / 45m);
+        return day + remainingHigh >= 2m;
     }
 
     /// <summary>

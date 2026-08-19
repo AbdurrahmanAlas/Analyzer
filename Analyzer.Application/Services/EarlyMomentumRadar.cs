@@ -34,7 +34,10 @@ public static class EarlyMomentumRadar
         }
 
         // +%6 sonrası erken keşif değil, hareketin peşinden koşma riski baskındır.
-        if (day < 0.55m || day > 6m || fromOpen < 0.15m)
+        // Radar, kesin Al katmanı değildir. İlk saatlerde büyük hareketleri
+        // kaçırmamak için erken eşik ılımlı tutulur; +%5 üstünde ise peşinden
+        // koşmayı engellemek için aday yine kapatılır.
+        if (day < 0.30m || day > 5m || fromOpen < 0.05m)
         {
             return Empty(fromOpen);
         }
@@ -63,11 +66,11 @@ public static class EarlyMomentumRadar
         score += volumePace >= 1.35m ? 14 : volumePace >= 0.8m ? 8 : volumePace > 0 ? 2 : 0;
         score = Math.Clamp(score, 0, 92);
 
-        var candidate = score >= 66 && (volumePace == 0m || volumePace >= 0.65m);
+        var candidate = score >= 60 && (volumePace == 0m || volumePace >= 0.45m);
         var strong = candidate && score >= 78 && volumePace >= 1.1m && day <= 4.5m;
         var paceText = volumePace > 0 ? $"hacim temposu {volumePace:N1}x" : "hacim verisi sınırlı";
         var summary = candidate
-            ? $"Erken hareket: gün +%{day:N2}, açılıştan +%{fromOpen:N2}, {paceText}, radar {score}/100. Al değil; geri çekilmede teyit bekle."
+            ? $"Erken hareket: gün +%{day:N2}, açılıştan +%{fromOpen:N2}, {paceText}. Erken momentum skoru {score}/100 (yön, açılış ivmesi, hacim, RSI/MACD ve trend); olasılık veya %10 hedefi değildir. Al değil; geri çekilmede teyit bekle."
             : string.Empty;
 
         return new Result(candidate, strong, score, fromOpen, volumePace, summary);

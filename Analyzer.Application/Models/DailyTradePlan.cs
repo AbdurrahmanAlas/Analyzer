@@ -110,7 +110,15 @@ public sealed class ParticipationBoardRow
 
     public bool RiskyBuyCandidate { get; set; }
 
+    public string RiskyBuyLabel { get; set; } = "Riskli Al";
+
     public string RiskyBuyNote { get; set; } = string.Empty;
+
+    public bool TenPercentRadarCandidate { get; set; }
+
+    public int TenPercentRadarScore { get; set; }
+
+    public string TenPercentRadarNote { get; set; } = string.Empty;
 
     /// <summary>Yarın planı / fırsat sinyali (varsa).</summary>
     public string PlanSignalText { get; set; } = string.Empty;

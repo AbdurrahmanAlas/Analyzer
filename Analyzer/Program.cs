@@ -425,11 +425,13 @@ app.MapGet("/api/dashboard/instant-buy", async (
 app.MapGet("/api/dashboard/live", async (
     IDashboardLiveService liveService,
     IIntradaySignalTracker intradaySignalTracker,
+    IMacroNewsImpactService macroNewsImpactService,
     ILoggerFactory loggerFactory,
     bool? onlyParticipationCompliant,
     string? recommendationFilter,
     bool? includeAllStocks,
     DateTime? asOf,
+    string? mode,
     CancellationToken cancellationToken) =>
 {
     try
@@ -446,21 +448,42 @@ app.MapGet("/api/dashboard/live", async (
         var controlOpts = BistMarketHours.GetControlDateOptions();
         var session = controlOpts.First(o => o.Kind == "today").Date;
         var selected = asOf?.Date ?? session;
-        var kind = controlOpts.FirstOrDefault(o => o.Date == selected)?.Kind
-            ?? (selected < session ? "past" : selected > session ? "forward" : "today");
+        var kind = string.Equals(mode, "midday", StringComparison.OrdinalIgnoreCase)
+            ? "midday"
+            : string.Equals(mode, "morning", StringComparison.OrdinalIgnoreCase)
+            ? "morning"
+            : controlOpts.FirstOrDefault(o => o.Date == selected)?.Kind
+                ?? (selected < session ? "past" : selected > session ? "forward" : "today");
 
         var (dashboard, fromCache, isPending) = await liveService.GetDashboardAsync(
             cancellationToken,
             loadAll,
             selected);
 
-        if (!isPending && kind == "today")
+        if (!isPending && kind is "today" or "morning" or "midday")
         {
             await liveService.RefreshLiveDisplayQuotesAsync(dashboard, cancellationToken);
         }
 
+        // Öğle sonrası görünüm, sabah biriken fiyat/hacim verisine ek olarak
+        // seçilen günün makro haber özetini de yükler. Haber tek başına Al
+        // üretmez; sadece planın neden/not alanına yansır.
+        if (!isPending && kind is "morning" or "midday")
+        {
+            try
+            {
+                using var newsCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                newsCts.CancelAfter(TimeSpan.FromSeconds(8));
+                dashboard.MacroNews = await macroNewsImpactService.GetImpactAsync(newsCts.Token, selected);
+            }
+            catch (Exception)
+            {
+                // Haber yüklenemezse teknik plan çalışmaya devam eder.
+            }
+        }
+
         IReadOnlyList<IntradaySignalChangeDto> todayChanges = Array.Empty<IntradaySignalChangeDto>();
-        if (!isPending && kind is "today")
+        if (!isPending && kind is "today" or "morning" or "midday")
         {
             try
             {

@@ -42,7 +42,13 @@ public sealed class IntradaySignalTracker : IIntradaySignalTracker
 
             foreach (var result in results)
             {
-                var recommendation = result.Recommendation.ToString();
+                // Ekrandaki "Anlık karar" ile aynı motoru kaydet. Genel teknik
+                // Recommendation, gün içi işlem kararı değildir ve aynı fiyatta
+                // gereksiz Al/Tut/Sat zikzakları üretebiliyordu.
+                var recommendation = result.RiskyBuyCandidate &&
+                    result.RiskyBuyLabel.Contains("+%2", StringComparison.Ordinal)
+                    ? "ClosePlus2Candidate"
+                    : result.SameDayRecommendation.ToString();
 
                 if (!existingStates.TryGetValue(result.Symbol, out var state))
                 {
@@ -59,7 +65,18 @@ public sealed class IntradaySignalTracker : IIntradaySignalTracker
                     continue;
                 }
 
-                if (state.Recommendation != recommendation)
+                var priceMovePercent = state.ClosePrice > 0
+                    ? Math.Abs((result.Close - state.ClosePrice) / state.ClosePrice * 100m)
+                    : 0m;
+                var elapsed = now - state.UpdatedAt;
+                var meaningfulPriceMove = priceMovePercent >= 0.25m;
+                var enoughTimePassed = elapsed >= TimeSpan.FromMinutes(2);
+
+                // Sinyal ancak fiyat da anlamlı biçimde değişmişse kayda geçer.
+                // Böylece AYEN örneğindeki aynı fiyatta art arda Tut/Sat satırları
+                // "canlı sinyal" gibi görünmez.
+                if (state.Recommendation != recommendation &&
+                    meaningfulPriceMove && enoughTimePassed)
                 {
                     _context.IntradaySignalChanges.Add(new IntradaySignalChange
                     {
@@ -105,6 +122,16 @@ public sealed class IntradaySignalTracker : IIntradaySignalTracker
                 .OrderByDescending(x => x.ChangedAt)
                 .ToListAsync(cancellationToken);
 
+            // Karar ekranında her hisse için yalnız son teyitli değişimi göster.
+            // Ayrıntılı ham geçmiş, aynı gün içinde çok sık değişebileceği için
+            // yatırım kararı ekranında yararlı değildir.
+            changes = changes
+                .GroupBy(x => x.Symbol, StringComparer.OrdinalIgnoreCase)
+                .Select(g => g.First())
+                .OrderByDescending(x => x.ChangedAt)
+                .Take(30)
+                .ToList();
+
             var symbols = changes.Select(x => x.Symbol).Distinct().ToList();
             var names = await _context.Stocks
                 .Where(x => symbols.Contains(x.Symbol))
@@ -139,6 +166,11 @@ public sealed class IntradaySignalTracker : IIntradaySignalTracker
 
     private static string GetRecommendationText(string recommendation)
     {
+        if (string.Equals(recommendation, "ClosePlus2Candidate", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Kapanış +%2 adayı";
+        }
+
         if (!Enum.TryParse<SignalRecommendation>(recommendation, true, out var parsed))
         {
             return recommendation;

@@ -369,8 +369,29 @@ public sealed class StockAnalysisService : IStockAnalysisService
                 IsRiskyIntradayCandidate(r))
             {
                 r.RiskyBuyCandidate = true;
+                r.RiskyBuyLabel = "Kapanış +%2 adayı";
                 r.RiskyBuySummary =
-                    "Riskli teknik aday; 14:00 teyidinde fiyat/hacim bozulursa alma.";
+                    "Kapanışta +%2 hareket için erken teknik aday. Kesin Al değildir; 12:15 fiyat/hacim teyidi bozulursa alma.";
+            }
+
+            // Büyük günleri erken yakalamak için fiyat + hacim temposunu ayrı
+            // takip et. Bu etiket, %10 hedefi ya da kesin Al değildir; normal
+            // Al eşiğini düşürmeden izleme/riskli görünümde yer alır.
+            var radar = EarlyMomentumRadar.Evaluate(r);
+            r.TenPercentRadarCandidate = r.SameDayRecommendation == SignalRecommendation.Hold && radar.IsStrong;
+            r.TenPercentRadarScore = r.TenPercentRadarCandidate ? radar.Score : 0;
+            r.TenPercentRadarSummary = r.TenPercentRadarCandidate
+                ? $"{radar.Summary} Tavan / +%10 olasılığı veya hedefi değildir; yalnız erken hareket izleme listesidir."
+                : string.Empty;
+            if (r.SameDayRecommendation == SignalRecommendation.Hold &&
+                !r.RiskyBuyCandidate && radar.IsCandidate)
+            {
+                r.RiskyBuyCandidate = true;
+                r.RiskyBuyLabel = radar.IsStrong
+                    ? "Yüksek hareket radarı"
+                    : "Erken hareket radarı";
+                r.RiskyBuySummary =
+                    $"{radar.Summary} Büyük hareket potansiyeli vardır; %10 tahmini veya garanti değildir.";
             }
 
             // Zayıf peşinden koşma: gün yükselmiş + güçlü kapanış/fırsat etiketi yok → Bekle
@@ -460,15 +481,22 @@ public sealed class StockAnalysisService : IStockAnalysisService
     private static bool IsRiskyIntradayCandidate(StockAnalysisResult stock)
     {
         var day = stock.SessionDayChangePercent ?? 0m;
+        var projectedCloseHigh = day + Math.Max(
+            0.6m,
+            0.8m + (stock.ShortHorizonScore - 47m) / 45m);
         return stock.ParticipationCompliance.IsCompliant
-            && stock.Score >= 55
-            && stock.ShortHorizonScore >= 50
-            && day is >= -2m and <= 2m
-            && stock.Rsi is >= 40m and <= 75m
-            && stock.Close > stock.Ema200
+            && stock.Score >= 50
+            && stock.ShortHorizonScore >= 47
+            && day is >= -1.25m and <= 2.2m
+            && stock.Rsi is >= 38m and <= 76m
+            && stock.Close >= stock.Ema200 * 0.985m
             // MACD henüz kesişmemiş olabilir; bu nedenle riskli modda
             // zorunlu değil, ama ana Al/Teyitli Al katmanında zorunludur.
-            && stock.VolumeChangePercent >= -80m
+            && stock.VolumeChangePercent >= -100m
+            // Bu görünüm özellikle +%2 gün sonu senaryosuna yaklaşabilecek
+            // adaylar içindir; üst tahmin aralığı bu eşiğe ulaşmıyorsa radar
+            // listesinde kalır, +%2 adayına dönüşmez.
+            && projectedCloseHigh >= 2m
             && !stock.ProfitChainSuggestSell;
     }
 

@@ -115,6 +115,13 @@ public sealed class StockAnalysisResult
 
     public IReadOnlyList<string> NextDaySurgeReasons { get; set; } = Array.Empty<string>();
 
+    /// <summary>Ertesi işlem günü ≥+%10 kurulumunun geçmişe dayalı olasılık modeli.</summary>
+    public bool NextDayTenPercentCandidate { get; set; }
+    public int NextDayTenPercentConfidence { get; set; }
+    public decimal NextDayTenPercentHitRatePercent { get; set; }
+    public int NextDayTenPercentSampleCount { get; set; }
+    public string NextDayTenPercentSummary { get; set; } = string.Empty;
+
     /// <summary>Ertesi işlem günü ≥+%1 adayı mı (katılım tablosu).</summary>
     public bool NextDayPlus2Candidate { get; set; }
 

@@ -290,10 +290,12 @@ public static class DailyTradePlanBuilder
                 var day = r.SessionDayChangePercent ?? 0m;
 
                 var (gainText, hitText) = ResolveBoardMetrics(r, active, day);
-                var eod = ResolveEodForecast(r);
+                // Kapanış +%1/+%2 etiketi yalnız aynı tahmin aralığı gerçekten
+                // hedefe ulaşabiliyorsa görünür. Böylece negatif günde kalan bir
+                // hissenin yanlışlıkla "+%1 adayı" diye listelenmesi engellenir.
+                var displayedCloseCandidate = r.RiskyBuyCandidate && IsProjectedCloseCandidate(r);
+                var eod = ResolveEodForecast(r, displayedCloseCandidate);
                 var tomorrowForecast = TomorrowCloseForecastAdvisor.Evaluate(r, macroNews);
-                var isPlus2Candidate = r.RiskyBuyCandidate && HasPlus2ClosePotential(r);
-
                 // Canlı aynı gün sinyali (Bugün kontrol)
                 var isRiskOnly = r.SameDayRecommendation is SignalRecommendation.Sell or SignalRecommendation.StrongSell;
                 // Kullanıcı karar listesini Al/Sat olarak görür. Bu, kısa satış önerisi
@@ -378,10 +380,17 @@ public static class DailyTradePlanBuilder
                     SameDayText = liveText,
                     SameDayBadge = liveBadge,
                     SameDayDecision = r.SameDayRecommendation.ToString(),
-                    RiskyBuyCandidate = r.RiskyBuyCandidate,
-                    RiskyBuyLabel = isPlus2Candidate
+                    RiskyBuyCandidate = r.RiskyBuyCandidate &&
+                        (!IsCloseTargetLabel(r.RiskyBuyLabel) || displayedCloseCandidate),
+                    // Adayın ne olduğunu koru: +%1, +%2 ve erken hareket
+                    // birbirinden farklı filtrelerdir. Önceden +%1 adayları
+                    // ekranda yanlışlıkla "Erken hareket radarı" diye
+                    // etiketleniyor, bu da kullanıcının hangi listeye neden
+                    // girdiğini belirsizleştiriyordu.
+                    RiskyBuyLabel = r.RiskyBuyCandidate &&
+                        (!IsCloseTargetLabel(r.RiskyBuyLabel) || displayedCloseCandidate)
                         ? r.RiskyBuyLabel
-                        : "Erken hareket radarı",
+                        : string.Empty,
                     RiskyBuyNote = r.RiskyBuySummary,
                     TenPercentRadarCandidate = r.TenPercentRadarCandidate,
                     TenPercentRadarScore = r.TenPercentRadarScore,
@@ -779,20 +788,25 @@ public static class DailyTradePlanBuilder
                 return ("Alma", "—", "Riskli Al için gün sonuna yaklaşıldı; yeni pozisyon açma.", false);
             }
 
-            var morningPlanReady = string.Equals(intradayPlanMode, "morning", StringComparison.OrdinalIgnoreCase)
-                && now >= new TimeSpan(11, 0, 0);
-            var middayPlanReady = string.Equals(intradayPlanMode, "midday", StringComparison.OrdinalIgnoreCase)
-                && now >= new TimeSpan(12, 15, 0);
-            var buyAt = morningPlanReady
-                ? "Şimdi al · riskli"
-                : middayPlanReady
-                    ? "Şimdi al · riskli"
-                    : now < new TimeSpan(12, 15, 0)
-                        ? "12:15 teyit bekle"
-                        : "Şimdi teyit et";
-            return (buyAt, "17:25 çık",
-                morningPlanReady || middayPlanReady
-                    ? "Plan saati geldi: risk seviyesi yüksektir; kendi aracı kurumundaki fiyat/hacim tersine dönerse alma."
+            var planTime = intradayPlanMode.ToLowerInvariant() switch
+            {
+                "plan10" => new TimeSpan(10, 0, 0),
+                "plan11" => new TimeSpan(11, 0, 0),
+                "plan12" => new TimeSpan(12, 0, 0),
+                "plan13" => new TimeSpan(13, 0, 0),
+                "plan15" => new TimeSpan(15, 0, 0),
+                _ => new TimeSpan(13, 0, 0)
+            };
+            var entryPlan = intradayPlanMode is "plan10" or "plan11" or "plan12" or "plan13" or "plan15";
+            var planReady = entryPlan && now >= planTime;
+            var buyAt = planReady
+                ? "Giriş koşulu uygun"
+                : intradayPlanMode is "plan17" or "plan18"
+                    ? "Alma · geç saat"
+                    : $"{planTime:hh\\:mm} teyit bekle";
+            return (buyAt, "17:25 yeniden değerlendir",
+                planReady
+                    ? "Plan saati geldi: risk seviyesi yüksektir. Bu bir giriş koşuludur; kesin kâr veya otomatik satış emri değildir."
                     : "Kapanış +%2 adayı: yalnız fiyat/hacim olumlu kalırsa değerlendir; tersine dönerse alma.", false);
         }
 
@@ -819,13 +833,15 @@ public static class DailyTradePlanBuilder
         return ("İşlem yok", "—", "Skor veya geçmiş isabet bugün için yeterli değil.", false);
     }
 
-    private static (string Text, string CloseEstimateText, string Note, string Tone) ResolveEodForecast(StockAnalysisResult stock)
+    private static (string Text, string CloseEstimateText, string Note, string Tone) ResolveEodForecast(
+        StockAnalysisResult stock,
+        bool isDisplayedCloseCandidate)
     {
         var hit = stock.SameDayHitRatePercent;
         var scoreBoost = Math.Clamp((stock.Score - 60m) / 40m, -0.2m, 0.35m);
         var hitBoost = hit > 0 ? Math.Clamp((hit - 55m) / 100m, -0.1m, 0.25m) : 0m;
 
-        if (stock.RiskyBuyCandidate)
+        if (isDisplayedCloseCandidate)
         {
             var day = stock.SessionDayChangePercent ?? 0m;
             var remainingLow = Math.Max(0.2m, 0.25m + (stock.Score - 50m) / 80m);
@@ -878,6 +894,28 @@ public static class DailyTradePlanBuilder
             0.6m,
             0.8m + (stock.ShortHorizonScore - 47m) / 45m);
         return day + remainingHigh >= 2m;
+    }
+
+    private static bool IsCloseTargetLabel(string? label) =>
+        label?.Contains("Kapanış +%", StringComparison.OrdinalIgnoreCase) == true ||
+        label?.Contains("Piyasa öncesi +%", StringComparison.OrdinalIgnoreCase) == true;
+
+    private static bool IsProjectedCloseCandidate(StockAnalysisResult stock)
+    {
+        var label = stock.RiskyBuyLabel ?? string.Empty;
+        var target = label.Contains("+%2", StringComparison.OrdinalIgnoreCase) ? 2m
+            : label.Contains("+%1", StringComparison.OrdinalIgnoreCase) ? 1m
+            : 0m;
+        if (target <= 0m)
+        {
+            return false;
+        }
+
+        var day = stock.SessionDayChangePercent ?? 0m;
+        var remainingHigh = Math.Max(
+            0.6m,
+            0.8m + (stock.ShortHorizonScore - 47m) / 45m);
+        return day + remainingHigh >= target;
     }
 
     /// <summary>

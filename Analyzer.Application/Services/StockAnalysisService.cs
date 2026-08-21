@@ -224,6 +224,7 @@ public sealed class StockAnalysisService : IStockAnalysisService
             sessionDayChangePercent);
 
         var nextDaySurge = NextDaySurgeAdvisor.Evaluate5(prices);
+        var nextDayTenPercent = NextDaySurgeAdvisor.Evaluate10(prices);
         var nextDayPlus2 = NextDaySurgeAdvisor.Evaluate2(prices);
         var opportunity = OpportunityModeAdvisor.Evaluate(prices);
 
@@ -296,6 +297,11 @@ public sealed class StockAnalysisService : IStockAnalysisService
             NextDaySurgeSampleCount = nextDaySurge.HistoricalSampleCount,
             NextDaySurgeSummary = nextDaySurge.Summary,
             NextDaySurgeReasons = nextDaySurge.Reasons,
+            NextDayTenPercentCandidate = nextDayTenPercent.IsCandidate,
+            NextDayTenPercentConfidence = nextDayTenPercent.ConfidenceScore,
+            NextDayTenPercentHitRatePercent = nextDayTenPercent.HistoricalHitRatePercent,
+            NextDayTenPercentSampleCount = nextDayTenPercent.HistoricalSampleCount,
+            NextDayTenPercentSummary = nextDayTenPercent.Summary,
             NextDayPlus2Candidate = nextDayPlus2.IsCandidate,
             NextDayPlus2Confidence = nextDayPlus2.ConfidenceScore,
             NextDayPlus2HitRatePercent = nextDayPlus2.HistoricalHitRatePercent,
@@ -327,6 +333,7 @@ public sealed class StockAnalysisService : IStockAnalysisService
         foreach (var r in results)
         {
             var day = r.SessionDayChangePercent ?? 0m;
+            var preMarket = !BistMarketHours.IsSessionOpen();
             var isStrongClose = r.SameDaySummary.Contains("Güçlü kapanış", StringComparison.OrdinalIgnoreCase);
             var isGreenDayOpportunity = r.SameDaySummary.Contains("Yeşil gün fırsat", StringComparison.OrdinalIgnoreCase);
             var chaseLimit = isGreenDayOpportunity
@@ -374,14 +381,43 @@ public sealed class StockAnalysisService : IStockAnalysisService
                     "Kapanışta +%2 hareket için erken teknik aday. Kesin Al değildir; 12:15 fiyat/hacim teyidi bozulursa alma.";
             }
 
+            if (r.SameDayRecommendation == SignalRecommendation.Hold &&
+                !r.RiskyBuyCandidate && IsOnePercentIntradayCandidate(r))
+            {
+                r.RiskyBuyCandidate = true;
+                r.RiskyBuyLabel = "Kapanış +%1 adayı";
+                r.RiskyBuySummary =
+                    "Kapanışta +%1 hareket için teknik aday. Kesin Al değildir; fiyat/hacim tersine dönerse alma.";
+            }
+
+            // Seans açılmadan canlı fiyat/hacim oluşmadığı için son kesin kapanışın
+            // RSI, MACD, EMA trendi, hacim değişimi ve kısa vade skorunu birlikte
+            // kullan. Bu satır Al emri değil; açılışta yeniden teyit edilir.
+            if (preMarket && r.SameDayRecommendation == SignalRecommendation.Hold &&
+                !r.RiskyBuyCandidate && IsPreMarketPlus2Candidate(r))
+            {
+                r.RiskyBuyCandidate = true;
+                r.RiskyBuyLabel = "Piyasa öncesi +%2 adayı";
+                r.RiskyBuySummary =
+                    "Dünkü kesin kapanıştaki RSI/MACD, EMA trendi, hacim ve kısa vade skoru olumlu. 10:00 açılış fiyatı tersine dönerse alma.";
+            }
+
             // Büyük günleri erken yakalamak için fiyat + hacim temposunu ayrı
             // takip et. Bu etiket, %10 hedefi ya da kesin Al değildir; normal
             // Al eşiğini düşürmeden izleme/riskli görünümde yer alır.
             var radar = EarlyMomentumRadar.Evaluate(r);
-            r.TenPercentRadarCandidate = r.SameDayRecommendation == SignalRecommendation.Hold && radar.IsStrong;
-            r.TenPercentRadarScore = r.TenPercentRadarCandidate ? radar.Score : 0;
+            var preMarketSurge = preMarket && IsPreMarketSurgeCandidate(r);
+            r.TenPercentRadarCandidate = r.NextDayTenPercentCandidate || (r.SameDayRecommendation is not SignalRecommendation.Sell and not SignalRecommendation.StrongSell
+                && (radar.IsStrong || preMarketSurge));
+            r.TenPercentRadarScore = r.TenPercentRadarCandidate
+                ? (r.NextDayTenPercentCandidate ? r.NextDayTenPercentConfidence : (radar.IsStrong ? radar.Score : PreMarketRadarScore(r)))
+                : 0;
             r.TenPercentRadarSummary = r.TenPercentRadarCandidate
-                ? $"{radar.Summary} Tavan / +%10 olasılığı veya hedefi değildir; yalnız erken hareket izleme listesidir."
+                ? (r.NextDayTenPercentCandidate
+                    ? $"Geçmiş kalibrasyon: {r.NextDayTenPercentSummary} Örnek: {r.NextDayTenPercentSampleCount}, geçmiş isabet %{r.NextDayTenPercentHitRatePercent:N0}. Gelecek için garanti değildir."
+                    : preMarketSurge
+                    ? "Piyasa öncesi yüksek hareket radarı: dünkü RSI/MACD, EMA trendi, hacim değişimi ve kısa vade skoru birlikte olumlu. Tavan / +%10 olasılığı veya hedefi değildir; açılış sonrası teyit beklenir."
+                    : $"{radar.Summary} Tavan / +%10 olasılığı veya hedefi değildir; yalnız erken hareket izleme listesidir.")
                 : string.Empty;
             if (r.SameDayRecommendation == SignalRecommendation.Hold &&
                 !r.RiskyBuyCandidate && radar.IsCandidate)
@@ -498,6 +534,55 @@ public sealed class StockAnalysisService : IStockAnalysisService
             // listesinde kalır, +%2 adayına dönüşmez.
             && projectedCloseHigh >= 2m
             && !stock.ProfitChainSuggestSell;
+    }
+
+    private static bool IsOnePercentIntradayCandidate(StockAnalysisResult stock)
+    {
+        var day = stock.SessionDayChangePercent ?? 0m;
+        var projectedCloseHigh = day + Math.Max(0.35m, 0.55m + (stock.ShortHorizonScore - 44m) / 55m);
+        return stock.ParticipationCompliance.IsCompliant
+            && stock.Score >= 52
+            && stock.ShortHorizonScore >= 47
+            && day is >= -1.5m and <= 1.8m
+            && stock.Rsi is >= 40m and <= 74m
+            && stock.Close >= stock.Ema200 * 0.98m
+            && stock.Macd >= stock.MacdSignal
+            && stock.VolumeChangePercent >= -90m
+            && projectedCloseHigh >= 1m
+            && !stock.ProfitChainSuggestSell;
+    }
+
+    private static bool IsPreMarketPlus2Candidate(StockAnalysisResult stock) =>
+        stock.ParticipationCompliance.IsCompliant
+        && stock.Score >= 58
+        && stock.ShortHorizonScore >= 52
+        && stock.Rsi is >= 45m and <= 70m
+        && stock.Close >= stock.Ema50
+        && stock.Close >= stock.Ema200
+        && stock.Macd >= stock.MacdSignal
+        && stock.VolumeChangePercent >= -45m
+        && !stock.ProfitChainSuggestSell;
+
+    private static bool IsPreMarketSurgeCandidate(StockAnalysisResult stock) =>
+        stock.ParticipationCompliance.IsCompliant
+        && stock.Score >= 58
+        && stock.ShortHorizonScore >= 52
+        && stock.Rsi is >= 45m and <= 70m
+        && stock.Close >= stock.Ema20 * 0.98m
+        && stock.Ema20 >= stock.Ema50 * 0.97m
+        && stock.Macd >= stock.MacdSignal
+        && stock.VolumeChangePercent >= -45m
+        && !stock.ProfitChainSuggestSell;
+
+    private static int PreMarketRadarScore(StockAnalysisResult stock)
+    {
+        var score = 45;
+        score += stock.Score >= 70 ? 16 : stock.Score >= 62 ? 11 : 6;
+        score += stock.ShortHorizonScore >= 60 ? 14 : 8;
+        score += stock.VolumeChangePercent >= 20 ? 12 : stock.VolumeChangePercent >= 0 ? 7 : 2;
+        score += stock.Rsi is >= 50m and <= 65m ? 10 : 5;
+        score += stock.Close >= stock.Ema20 ? 8 : 3;
+        return Math.Clamp(score, 0, 92);
     }
 
     private static void ApplyProfitChainSell(

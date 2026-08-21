@@ -10,6 +10,7 @@ namespace Analyzer.Application.Services;
 public static class NextDaySurgeAdvisor
 {
     public const decimal TargetMovePercent5 = 5m;
+    public const decimal TargetMovePercent10 = 10m;
     public const decimal TargetMovePercent2 = 1m;
     public const decimal MinHistoricalHitRatePercent = ValidatedSignalGate.MinimumHitRatePercent;
     public const decimal MinHistoricalHitRatePercentMild = ValidatedSignalGate.MinimumHitRatePercent;
@@ -30,6 +31,9 @@ public static class NextDaySurgeAdvisor
 
     public static SurgeResult Evaluate5(IReadOnlyList<StockPrice> prices) =>
         Evaluate(prices, TargetMovePercent5);
+
+    public static SurgeResult Evaluate10(IReadOnlyList<StockPrice> prices) =>
+        Evaluate(prices, TargetMovePercent10);
 
     public static SurgeResult Evaluate2(IReadOnlyList<StockPrice> prices) =>
         Evaluate(prices, TargetMovePercent2);

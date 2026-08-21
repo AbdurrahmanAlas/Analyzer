@@ -25,16 +25,22 @@
             <label class="visually-hidden" for="horizonModeSelect">Görünüm</label>
             <select class="form-select form-select-sm" id="horizonModeSelect" name="horizonMode">
                 <option value="live" data-kind="live">Anlık Al</option>
-                <option value="morning" data-kind="morning">11:00 planı</option>
-                <option value="midday" data-kind="midday">Öğle sonrası plan</option>
+                <option value="premarket" data-kind="premarket">Piyasa öncesi tahmin</option>
+                <option value="plan10" data-kind="plan10">10:00 açılış planı</option>
+                <option value="plan11" data-kind="plan11">11:00 planı</option>
+                <option value="plan12" data-kind="plan12">12:00 planı</option>
+                <option value="plan13" data-kind="plan13">13:00 planı</option>
+                <option value="plan15" data-kind="plan15">15:00 planı</option>
+                <option value="plan17" data-kind="plan17">17:00 kapanış planı</option>
+                <option value="plan18" data-kind="plan18">18:00 kapanış özeti</option>
                 @foreach (var opt in Analyzer.Application.BistMarketHours.GetControlDateOptions())
                 {
                     <option value="@opt.Date.ToString("yyyy-MM-dd")" data-kind="@opt.Kind">@opt.Label</option>
                 }
             </select>
             <div class="d-flex justify-content-end gap-2 mt-2">
-                <button type="button" class="btn btn-sm btn-outline-light" data-plan-mode="morning">11:00 Planı</button>
-                <button type="button" class="btn btn-sm btn-light" data-plan-mode="midday">12:15 Planı</button>
+                <button type="button" class="btn btn-sm btn-outline-light" data-plan-mode="plan11">11:00 Planı</button>
+                <button type="button" class="btn btn-sm btn-light" data-plan-mode="plan12">12:00 Planı</button>
             </div>
             <div class="form-text text-end" id="horizonModeHint">Anlık Al, dün, bugün veya yarın seçin.</div>
         </div>
@@ -130,14 +136,14 @@
     <div class="card-body py-3">
         <div class="row g-3 align-items-end">
             <div class="col-md-5">
-                <label class="form-label small text-muted mb-1" asp-for="RecommendationFilter">Sinyal</label>
+                <label class="form-label small text-muted mb-1" asp-for="RecommendationFilter">Radar / işlem türü</label>
                 <select class="form-select form-select-sm" asp-for="RecommendationFilter" id="recommendationFilterSelect">
-                    <option value="">Tümü</option>
+                    <option value="">Özet · %10 / %2 / Güçlü Al / Al / Sat</option>
+                    <option value="SurgeRadar">Tavan / +%10 hareket radarı</option>
+                    <option value="RiskyBuy">Kapanış +%2 adayı</option>
+                    <option value="OnePercent">Kapanış +%1 adayı</option>
                     <option value="StrongBuy">Güçlü Al</option>
                     <option value="Buy">Al</option>
-                    <option value="RiskyBuy">Kapanış +%2 adayı</option>
-                    <option value="SurgeRadar">Tavan / +%10 hareket radarı</option>
-                    <option value="Hold">Bekle</option>
                     <option value="Sell">Sat</option>
                     <option value="StrongSell">Güçlü Sat</option>
                 </select>

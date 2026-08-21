@@ -26,10 +26,12 @@ public static class LiveDashboardMapper
         var selected = selectedControlDate?.Date ?? session;
         // Öğle sonrası, tarih seçimi değil ayrı bir gün içi kontrol modudur.
         // Bugünün tarihi eşleşse bile "today"e geri düşürme.
-        var kind = string.Equals(controlKind, "midday", StringComparison.OrdinalIgnoreCase)
-            ? "midday"
-            : string.Equals(controlKind, "morning", StringComparison.OrdinalIgnoreCase)
-            ? "morning"
+        var intradayPlanKinds = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "premarket", "plan10", "plan11", "plan12", "plan13", "plan15", "plan17", "plan18"
+        };
+        var kind = intradayPlanKinds.Contains(controlKind)
+            ? controlKind.ToLowerInvariant()
             : controlOptions.FirstOrDefault(o => o.Date == selected)?.Kind ?? controlKind;
         var showOutcome = kind == "past";
 

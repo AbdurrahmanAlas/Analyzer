@@ -51,6 +51,26 @@ public static class BistMarketHours
         return AddTradingDays(now.Date, 1);
     }
 
+    /// <summary>
+    /// Ekranda "son kesin kapanış" diye gösterilebilecek en yeni işlem günü.
+    /// Seans öncesinde bugünün değil, bir önceki işlem gününün kapanışı kullanılır.
+    /// </summary>
+    public static DateTime GetLatestCompletedTradingSessionDate(DateTime? istanbulTime = null)
+    {
+        var now = istanbulTime ?? GetIstanbulNow();
+        var date = now.Date;
+
+        while (date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday)
+        {
+            date = date.AddDays(-1);
+        }
+
+        return now.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday) &&
+               now.TimeOfDay < TimeSpan.FromHours(10)
+            ? AddTradingDays(date, -1)
+            : date;
+    }
+
     public static DateTime AddTradingDays(DateTime date, int tradingDays)
     {
         var d = date.Date;

@@ -448,10 +448,12 @@ app.MapGet("/api/dashboard/live", async (
         var controlOpts = BistMarketHours.GetControlDateOptions();
         var session = controlOpts.First(o => o.Kind == "today").Date;
         var selected = asOf?.Date ?? session;
-        var kind = string.Equals(mode, "midday", StringComparison.OrdinalIgnoreCase)
-            ? "midday"
-            : string.Equals(mode, "morning", StringComparison.OrdinalIgnoreCase)
-            ? "morning"
+        var intradayPlanModes = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "premarket", "plan10", "plan11", "plan12", "plan13", "plan15", "plan17", "plan18"
+        };
+        var kind = !string.IsNullOrWhiteSpace(mode) && intradayPlanModes.Contains(mode)
+            ? mode.ToLowerInvariant()
             : controlOpts.FirstOrDefault(o => o.Date == selected)?.Kind
                 ?? (selected < session ? "past" : selected > session ? "forward" : "today");
 
@@ -460,7 +462,7 @@ app.MapGet("/api/dashboard/live", async (
             loadAll,
             selected);
 
-        if (!isPending && kind is "today" or "morning" or "midday")
+        if (!isPending && (kind == "today" || intradayPlanModes.Contains(kind)))
         {
             await liveService.RefreshLiveDisplayQuotesAsync(dashboard, cancellationToken);
         }
@@ -468,7 +470,7 @@ app.MapGet("/api/dashboard/live", async (
         // Öğle sonrası görünüm, sabah biriken fiyat/hacim verisine ek olarak
         // seçilen günün makro haber özetini de yükler. Haber tek başına Al
         // üretmez; sadece planın neden/not alanına yansır.
-        if (!isPending && kind is "morning" or "midday")
+        if (!isPending && intradayPlanModes.Contains(kind))
         {
             try
             {
@@ -483,7 +485,7 @@ app.MapGet("/api/dashboard/live", async (
         }
 
         IReadOnlyList<IntradaySignalChangeDto> todayChanges = Array.Empty<IntradaySignalChangeDto>();
-        if (!isPending && kind is "today" or "morning" or "midday")
+        if (!isPending && (kind == "today" || intradayPlanModes.Contains(kind)))
         {
             try
             {

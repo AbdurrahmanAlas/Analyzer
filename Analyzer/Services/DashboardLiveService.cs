@@ -205,9 +205,19 @@ public sealed class DashboardLiveService : IDashboardLiveService
         DateTime selectedDate,
         bool isPast)
     {
-        if (isPast || !BistMarketHours.IsSessionOpen())
+        if (isPast)
         {
             return true;
+        }
+
+        if (!BistMarketHours.IsSessionOpen())
+        {
+            // Piyasa öncesinde eski disk önbelleğini "dün" diye sunma.
+            // Her bir hisse son tamamlanan seansın mumunu taşımalıdır; aksi
+            // halde ekran, başlıkta 20.08 yazıp 19.08 kapanışını gösterebilir.
+            var latestCompleted = BistMarketHours.GetLatestCompletedTradingSessionDate();
+            return dashboard.Results.Count > 0 &&
+                dashboard.Results.All(r => r.AnalysisDate.Date >= latestCompleted);
         }
 
         // Seans açıldıktan sonra önceki işlem gününün (ör. Cuma) verisi canlı

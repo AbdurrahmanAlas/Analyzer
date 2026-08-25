@@ -28,7 +28,7 @@ public sealed class LiveDashboardResponse
         "10g = ~10 gün plan. Sarı tarih sütunu = aynı gün tahmini (Al/Sat). 2g = iki işlem günü.";
 
     public string BacktestNote { get; set; } =
-        "Başarı = skor≥85 sinyalde 10 işlem günü sonra getiri > 0. Backtest sayfasında yeniden ölçülür.";
+        "Başarı = backtestte seçilen skor eşiğindeki sinyalin 10 işlem günü sonra net getirisi > 0. Backtest sayfasında yeniden ölçülür.";
 
     /// <summary>Aynı gün sütun başlığı — örn. 15.07</summary>
     public string SameDayColumnLabel { get; set; } = "Bugün";
@@ -55,21 +55,21 @@ public sealed class LiveDashboardResponse
     public string NextDaySurgeTargetDateText { get; set; } = string.Empty;
 
     public string NextDaySurgeNote { get; set; } =
-        "Sadece katılım uygun hisseler. Kurulum + bu hissede geçmişte aynı setup’ın ≥%70 isabeti gerekir. Garanti değildir.";
+        "Sadece katılım uygun hisseler. Kurulum + bu hissede geçmişte aynı setup’ın yeterli isabeti gerekir. Garanti değildir.";
 
     /// <summary>Katılım uygun · ertesi gün ≥+%1 adayları.</summary>
     public IReadOnlyList<NextDaySurgeRow> NextDayPlus2Candidates { get; set; } =
         Array.Empty<NextDaySurgeRow>();
 
     public string NextDayPlus2Note { get; set; } =
-        "Sadece katılım uygun. Ertesi gün ≥+%1; geçmiş isabet ≥%70. Garanti değildir.";
+        "Sadece katılım uygun. Ertesi gün hedefi; geçmiş isabet ve Wilson alt sınırı birlikte değerlendirilir. Garanti değildir.";
 
     /// <summary>Bugün aynı gün Al / Güçlü Al (katılım uygun) — günlük kâr adayları.</summary>
     public IReadOnlyList<LiveStockRow> SameDayBuyCandidates { get; set; } =
         Array.Empty<LiveStockRow>();
 
     public string SameDayBuyNote { get; set; } =
-        "Al ≥%60 · Güçlü Al ≥%70. Gün yükselmişse peşinden koşma. Garanti değil.";
+        "Al / Güçlü Al eşiği tarihsel isabetle kalibre edilir. Gün yükselmişse peşinden koşma. Garanti değil.";
 
     public DailyTradePlan DailyTradePlan { get; set; } = new();
 
@@ -82,6 +82,18 @@ public sealed class LiveDashboardResponse
 
     public string OpportunityNote { get; set; } =
         "Fırsat modu: katılım · gevşek kurulum · isabet ≥%55. Daha çok aday, daha yüksek hata riski. Garanti değil.";
+
+    public int CalibrationRecommendedMinimumScore { get; set; }
+
+    public string CalibrationSummary { get; set; } = string.Empty;
+
+    public string CalibrationDetail { get; set; } = string.Empty;
+
+    public int CalibrationStrongBuyCount { get; set; }
+
+    public int CalibrationBuyCount { get; set; }
+
+    public int CalibrationSellCount { get; set; }
 
     /// <summary>Makro haber tarama (Fed / TCMB / enflasyon) ve oran bias’ı.</summary>
     public MacroNewsImpact MacroNews { get; set; } = new();
@@ -184,6 +196,10 @@ public sealed class LiveStockRow
     public decimal Close { get; set; }
 
     public decimal PreviousClose { get; set; }
+
+    public decimal? SessionOpenPrice { get; set; }
+
+    public long? LiveSessionVolume { get; set; }
 
     public decimal Rsi { get; set; }
 

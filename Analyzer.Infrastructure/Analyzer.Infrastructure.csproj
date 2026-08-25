@@ -7,8 +7,14 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Analyzer.Application\Analyzer.Application.csproj" />
-    <ProjectReference Include="..\Analyzer.Domain\Analyzer.Domain.csproj" />
+    <Reference Include="Analyzer.Application">
+      <HintPath>..\Analyzer.Application\bin\Debug\net8.0\Analyzer.Application.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Analyzer.Domain">
+      <HintPath>..\Analyzer.Domain\bin\Debug\net8.0\Analyzer.Domain.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
   </ItemGroup>
 
   <ItemGroup>

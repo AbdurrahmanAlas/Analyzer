@@ -13,8 +13,8 @@ namespace Analyzer.Application.Services;
 public static class TechnicalScoreEngine
 {
     public const int SignalHorizonTradingDays = 10;
-    public const int BuyMinimumScore = 80;
-    public const int StrongBuyMinimumScore = 88;
+    public const int BuyMinimumScore = 78;
+    public const int StrongBuyMinimumScore = 85;
 
     public sealed record ScoreResult(
         int Score,
@@ -70,12 +70,12 @@ public static class TechnicalScoreEngine
         var mediumTrendBroken = !aboveEma200 && monthlyPerformance < -8m;
 
         // Al filtresi — QUALITY_V49: dengeli
-        var rsiOk = rsi >= 40m && rsi <= 68m;
-        var notExtended = latest.Close <= bollingerUpper * 1.015m;
-        var healthyWeekly = weeklyPerformance >= -2.0m && weeklyPerformance <= 10m;
-        var healthyMonthly = monthlyPerformance >= -4m && monthlyPerformance <= 22m;
-        var volumeOk = volumeChange >= -12m;
-        var controlledDay = dayPerformance >= -1.2m && dayPerformance <= 3.2m;
+        var rsiOk = rsi >= 38m && rsi <= 70m;
+        var notExtended = latest.Close <= bollingerUpper * 1.03m;
+        var healthyWeekly = weeklyPerformance >= -3.0m && weeklyPerformance <= 12m;
+        var healthyMonthly = monthlyPerformance >= -6m && monthlyPerformance <= 24m;
+        var volumeOk = volumeChange >= -18m;
+        var controlledDay = dayPerformance >= -1.5m && dayPerformance <= 3.8m;
 
         var qualityPass =
             (aboveEma50 || shortTrendAligned) &&
@@ -86,7 +86,7 @@ public static class TechnicalScoreEngine
             healthyMonthly &&
             volumeOk &&
             controlledDay &&
-            dayPerformance < 2.8m;
+            dayPerformance < 3.8m;
 
         if (qualityPass)
         {

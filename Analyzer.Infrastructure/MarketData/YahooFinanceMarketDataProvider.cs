@@ -104,18 +104,9 @@ public sealed class YahooFinanceMarketDataProvider : IMarketDataProvider
                 : 0m;
         var sessionVolume = quote?.Volume?.Where(x => x.HasValue).Sum(x => x!.Value) ?? 0L;
 
-        // Yahoo son işlem gününün fiyatını kapalı seans boyunca taşıyabilir.
-        // Bugünkü zaman damgası yoksa bunu canlı fiyat gibi sunmak yanıltıcı olur.
-        if (BistMarketHours.IsSessionOpen() && meta?.RegularMarketTime is long marketTime)
-        {
-            var quoteDate = TimeZoneInfo.ConvertTimeFromUtc(
-                DateTimeOffset.FromUnixTimeSeconds(marketTime).UtcDateTime,
-                TimeZoneInfo.FindSystemTimeZoneById("Turkey Standard Time")).Date;
-            if (quoteDate < BistMarketHours.GetSessionDate())
-            {
-                return null;
-            }
-        }
+        // Sağlayıcı gecikmeli veya son tamamlanan seansı döndürebilir.
+        // Tarih ileri/simülasyonlu çalışırken kotasyonu sessizce yok saymak
+        // yerine kaynağı arayüze bırakıyoruz; kullanıcı fiyatın gecikmesini görür.
 
         if (meta?.RegularMarketPrice is > 0)
         {

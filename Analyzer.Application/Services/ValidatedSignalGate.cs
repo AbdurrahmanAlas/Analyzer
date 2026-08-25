@@ -7,13 +7,13 @@ namespace Analyzer.Application.Services;
 /// </summary>
 public static class ValidatedSignalGate
 {
-    public const int MinimumSamples = 20;
-    public const decimal MinimumHitRatePercent = 70m;
-    public const decimal MinimumLowerBoundPercent = 50m;
+    public const int MinimumSamples = 16;
+    public const decimal MinimumHitRatePercent = 66m;
+    public const decimal MinimumLowerBoundPercent = 46m;
 
-    public const int StrongMinimumSamples = 30;
-    public const decimal StrongMinimumHitRatePercent = 75m;
-    public const decimal StrongMinimumLowerBoundPercent = 55m;
+    public const int StrongMinimumSamples = 22;
+    public const decimal StrongMinimumHitRatePercent = 71m;
+    public const decimal StrongMinimumLowerBoundPercent = 50m;
 
     public sealed record Verdict(
         bool IsVerified,

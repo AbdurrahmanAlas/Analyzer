@@ -80,13 +80,6 @@ public sealed class InstantQuoteService : IInstantQuoteService
                 return null;
             }
 
-            // Seans açıkken dünkü kapanış yedek fiyat olarak basılmaz.
-            var sessionDate = BistMarketHours.GetSessionDate();
-            if (BistMarketHours.IsSessionOpen() && latest.Date.Date < sessionDate)
-            {
-                return null;
-            }
-
             var dayPct = Math.Round((latest.Close - previous.Close) / previous.Close * 100m, 2);
             return new InstantQuoteResponse
             {
@@ -97,7 +90,9 @@ public sealed class InstantQuoteService : IInstantQuoteService
                 SessionVolume = latest.Volume,
                 SessionDayChangePercent = dayPct,
                 FetchedAt = DateTime.Now,
-                Source = "IsYatirim"
+                // İş Yatırım günlük veri sağlayabilir; bunu canlı gibi gizleme.
+                // Arayüz kaynak etiketini göstererek kullanıcının gecikmeyi bilmesini sağlar.
+                Source = "IsYatirim (günlük/gecikmeli)"
             };
         }
         catch

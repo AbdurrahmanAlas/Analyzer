@@ -10,6 +10,11 @@
         <span class="eyebrow">CANLI KARAR DESTEK PANELİ</span>
         <h1 class="h3 mb-1">Piyasa radarı</h1>
         <p class="mb-0 small hero-sub" id="panelHeroSub">Katılım · doğrulanmış sinyal · tahmini yön · geçmiş isabet</p>
+        <div class="mt-2 d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-sm btn-outline-light" id="macroNewsToggleBtn" data-bs-toggle="modal" data-bs-target="#macroNewsModal">
+                Makro haber
+            </button>
+        </div>
     </div>
     <div class="text-end">
         <div class="text-muted small">Son analiz</div>
@@ -97,34 +102,6 @@
     </div>
 </section>
 
-<section class="mb-3" id="macroNewsSection">
-    <div class="card macro-news-card shadow-sm border-0">
-        <div class="card-body py-3">
-            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
-                <h2 class="h6 mb-0">Makro haber</h2>
-                <span class="badge bg-secondary" id="macroNewsStanceBadge">—</span>
-            </div>
-            <div id="macroNewsLazyGate" class="macro-news-lazy-gate">
-                <p class="small text-muted mb-2 mb-md-3">
-                    Seçilen kontrol gününe göre Fed/Trump · TCMB/Erdoğan · enflasyon taranır; hisse etkisi yazılır.
-                </p>
-                <button type="button" class="btn btn-sm btn-outline-primary" id="loadMacroNewsBtn">
-                    Haberleri yükle
-                </button>
-                <span class="small text-muted ms-2 d-none" id="loadMacroNewsStatus"></span>
-            </div>
-            <div id="macroNewsContent" class="d-none">
-                <p class="small text-muted mb-1" id="macroNewsSummary"></p>
-                <p class="small mb-1 d-none" id="macroNewsUpcoming"></p>
-                <div class="small text-muted mb-2" id="macroNewsBias"></div>
-                <div class="mb-2" id="macroNewsScenarios"></div>
-                <div class="mb-2" id="macroNewsStockImpacts"></div>
-                <ul class="macro-news-list mb-0" id="macroNewsHeadlines"></ul>
-            </div>
-        </div>
-    </div>
-</section>
-
 <div class="alert alert-warning" role="alert" id="loadingBanner">
     <div class="d-flex align-items-center gap-2">
         <div class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></div>
@@ -141,7 +118,6 @@
                     <option value="">Özet · %10 / %2 / Güçlü Al / Al / Sat</option>
                     <option value="SurgeRadar">Tavan / +%10 hareket radarı</option>
                     <option value="RiskyBuy">Kapanış +%2 adayı</option>
-                    <option value="OnePercent">Kapanış +%1 adayı</option>
                     <option value="StrongBuy">Güçlü Al</option>
                     <option value="Buy">Al</option>
                     <option value="Sell">Sat</option>
@@ -184,6 +160,43 @@
         </div>
     </div>
 </section>
+
+<div class="modal fade" id="macroNewsModal" tabindex="-1" aria-labelledby="macroNewsModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div>
+                    <h2 class="h5 mb-0" id="macroNewsModalLabel">Makro haber</h2>
+                    <p class="small text-muted mb-0">Seçilen kontrol gününe göre Fed/Trump · TCMB/Erdoğan · enflasyon taranır; hisse etkisi yazılır.</p>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Kapat"></button>
+            </div>
+            <div class="modal-body">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+                    <span class="badge bg-secondary" id="macroNewsStanceBadge">—</span>
+                    <span class="small text-muted d-none" id="loadMacroNewsStatus"></span>
+                </div>
+                <div id="macroNewsLazyGate" class="macro-news-lazy-gate">
+                    <button type="button" class="btn btn-sm btn-outline-primary" id="loadMacroNewsBtn">
+                        Haberleri yükle
+                    </button>
+                </div>
+                <div id="macroNewsContent" class="d-none mt-3">
+                    <p class="small text-muted mb-1" id="macroNewsSummary"></p>
+                    <p class="small mb-1 d-none" id="macroNewsUpcoming"></p>
+                    <div class="small text-muted mb-2" id="macroNewsBias"></div>
+                    <div class="mb-2" id="macroNewsScenarios"></div>
+                    <div class="mb-2" id="macroNewsStockImpacts"></div>
+                    <ul class="macro-news-list mb-0" id="macroNewsHeadlines"></ul>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Kapat</button>
+                <button type="button" class="btn btn-primary" id="macroNewsRefreshBtn">Yenile</button>
+            </div>
+        </div>
+    </div>
+</div>
 
 <section class="mb-4 mode-tomorrow" id="strongestBuySection">
     <div class="card shadow-sm border-success">
@@ -302,7 +315,7 @@
     </div>
 </div>
 
-<section class="mb-4">
+<section class="mb-4 d-none" id="allStocksSection">
     <div class="stocks-panel">
         <div class="mb-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
             <h2 class="h5 mb-0" id="allStocksTitle">Tüm hisseler</h2>

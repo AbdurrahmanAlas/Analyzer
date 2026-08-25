@@ -32,6 +32,7 @@ public sealed class BacktestService : IBacktestService
         minimumScore = Math.Clamp(minimumScore, 65, 95);
         var stocks = await _marketDataProvider.GetTrackedStocksAsync(cancellationToken);
         var trades = new List<BacktestTradeResult>();
+        var calibrationSamples = new List<BacktestSignalSample>();
         using var concurrency = new SemaphoreSlim(8);
 
         var stockTasks = stocks.Select(async (BistStockDefinition stock) =>
@@ -39,7 +40,8 @@ public sealed class BacktestService : IBacktestService
             if (onlyParticipationCompliant &&
                 !_participationComplianceProvider.GetBySymbol(stock.Symbol).IsCompliant)
             {
-                return (IReadOnlyList<BacktestTradeResult>)Array.Empty<BacktestTradeResult>();
+                return ((IReadOnlyList<BacktestTradeResult>)Array.Empty<BacktestTradeResult>(),
+                    (IReadOnlyList<BacktestSignalSample>)Array.Empty<BacktestSignalSample>());
             }
 
             await concurrency.WaitAsync(cancellationToken);
@@ -54,6 +56,7 @@ public sealed class BacktestService : IBacktestService
                     .OrderBy(x => x.Date)
                     .ToList();
                 var localTrades = new List<BacktestTradeResult>();
+                var localSamples = new List<BacktestSignalSample>();
 
                 for (var index = MinimumAnalysisWindow; index < orderedPrices.Count - horizonTradingDays; index++)
                 {
@@ -77,12 +80,6 @@ public sealed class BacktestService : IBacktestService
                         recommendation = scored.Recommendation;
                     }
 
-                    if (score < minimumScore ||
-                        recommendation is not (SignalRecommendation.Buy or SignalRecommendation.StrongBuy))
-                    {
-                        continue;
-                    }
-
                     // Sinyal kapanıştan sonra bilinir; giriş izleyen işlem günü açılışından yapılır.
                     var signal = orderedPrices[index];
                     var entry = orderedPrices[index + 1];
@@ -92,6 +89,18 @@ public sealed class BacktestService : IBacktestService
                         ? 0
                         : ((exit.Close - entryPrice) / entryPrice) * 100;
                     var returnPercent = grossReturnPercent - RoundTripCostPercent;
+
+                    localSamples.Add(new BacktestSignalSample(
+                        score,
+                        recommendation,
+                        Math.Round(returnPercent, 2),
+                        Math.Round(grossReturnPercent, 2)));
+
+                    if (score < minimumScore ||
+                        recommendation is not (SignalRecommendation.Buy or SignalRecommendation.StrongBuy))
+                    {
+                        continue;
+                    }
 
                     localTrades.Add(new BacktestTradeResult
                     {
@@ -112,11 +121,12 @@ public sealed class BacktestService : IBacktestService
                     index += horizonTradingDays - 1;
                 }
 
-                return (IReadOnlyList<BacktestTradeResult>)localTrades;
+                return ((IReadOnlyList<BacktestTradeResult>)localTrades, (IReadOnlyList<BacktestSignalSample>)localSamples);
             }
             catch
             {
-                return (IReadOnlyList<BacktestTradeResult>)Array.Empty<BacktestTradeResult>();
+                return ((IReadOnlyList<BacktestTradeResult>)Array.Empty<BacktestTradeResult>(),
+                    (IReadOnlyList<BacktestSignalSample>)Array.Empty<BacktestSignalSample>());
             }
             finally
             {
@@ -125,7 +135,10 @@ public sealed class BacktestService : IBacktestService
         });
 
         var tradeBatches = await Task.WhenAll(stockTasks);
-        trades.AddRange(tradeBatches.SelectMany(x => x));
+        trades.AddRange(tradeBatches.SelectMany(x => x.Item1));
+        calibrationSamples.AddRange(tradeBatches.SelectMany(x => x.Item2));
+
+        var calibration = BuildCalibrationSummary(calibrationSamples, minimumScore);
 
         var symbolSummaries = trades
             .GroupBy(x => new { x.Symbol, x.Name, x.Sector })
@@ -158,6 +171,7 @@ public sealed class BacktestService : IBacktestService
             BestReturnPercent = trades.Count == 0 ? 0 : Math.Round(trades.Max(x => x.ReturnPercent), 2),
             WorstReturnPercent = trades.Count == 0 ? 0 : Math.Round(trades.Min(x => x.ReturnPercent), 2),
             RoundTripCostPercent = RoundTripCostPercent,
+            Calibration = calibration,
             RecentSignals = trades
                 .OrderByDescending(x => x.SignalDate)
                 .ThenByDescending(x => x.Score)
@@ -166,4 +180,101 @@ public sealed class BacktestService : IBacktestService
             SymbolSummaries = symbolSummaries
         };
     }
+
+    private static BacktestCalibrationSummary BuildCalibrationSummary(
+        IReadOnlyList<BacktestSignalSample> samples,
+        int currentMinimumScore)
+    {
+        if (samples.Count == 0)
+        {
+            return new BacktestCalibrationSummary
+            {
+                SampleCount = 0,
+                RecommendedMinimumScore = currentMinimumScore,
+                Reason = "Kalibrasyon için yeterli örnek yok."
+            };
+        }
+
+        var thresholdRows = new List<BacktestThresholdSnapshot>();
+        for (var threshold = 65; threshold <= 90; threshold++)
+        {
+            var selected = samples.Where(x => x.Score >= threshold).ToList();
+            if (selected.Count == 0)
+            {
+                continue;
+            }
+
+            thresholdRows.Add(new BacktestThresholdSnapshot
+            {
+                MinimumScore = threshold,
+                CandidateCount = selected.Count,
+                SuccessRatePercent = Math.Round((decimal)selected.Count(x => x.ReturnPercent > 0) / selected.Count * 100m, 2),
+                AverageReturnPercent = Math.Round(selected.Average(x => x.ReturnPercent), 2)
+            });
+        }
+
+        var bestSuccessRate = thresholdRows.Count == 0
+            ? 0m
+            : thresholdRows.Max(x => x.SuccessRatePercent);
+
+        var bestAverageReturn = thresholdRows.Count == 0
+            ? 0m
+            : thresholdRows.Max(x => x.AverageReturnPercent);
+
+        if (thresholdRows.Count == 0)
+        {
+            return new BacktestCalibrationSummary
+            {
+                SampleCount = samples.Count,
+                RecommendedMinimumScore = currentMinimumScore,
+                Reason = "Kalibrasyon için 65+ skor eşiğini geçen örnek bulunamadı."
+            };
+        }
+
+        var stableCandidates = thresholdRows
+            .Where(x => x.CandidateCount >= 20)
+            .Where(x => x.SuccessRatePercent >= bestSuccessRate - 2.5m)
+            .Where(x => x.AverageReturnPercent >= -0.1m)
+            .OrderByDescending(x => x.CandidateCount)
+            .ThenByDescending(x => x.AverageReturnPercent)
+            .ThenByDescending(x => x.SuccessRatePercent)
+            .ToList();
+
+        var recommended = stableCandidates.FirstOrDefault()
+            ?? thresholdRows
+                .Where(x => x.CandidateCount >= 10)
+                .OrderByDescending(x => x.SuccessRatePercent)
+                .ThenByDescending(x => x.AverageReturnPercent)
+                .ThenByDescending(x => x.CandidateCount)
+                .FirstOrDefault()
+            ?? thresholdRows.OrderByDescending(x => x.SuccessRatePercent).First();
+
+        var reason = recommended.MinimumScore < currentMinimumScore
+            ? $"Geçmiş backtest daha geniş bir havuz öneriyor: {recommended.MinimumScore} skoru, daha fazla aday üretirken kaliteyi büyük ölçüde koruyor."
+            : $"Geçmiş backtest mevcut eşiği doğruluyor: {recommended.MinimumScore} skoru, başarı/aday dengesinde en uygun noktaya yakın görünüyor.";
+
+        return new BacktestCalibrationSummary
+        {
+            SampleCount = samples.Count,
+            RecommendedMinimumScore = recommended.MinimumScore,
+            RecommendedCandidateCount = recommended.CandidateCount,
+            RecommendedSuccessRatePercent = recommended.SuccessRatePercent,
+            RecommendedAverageReturnPercent = recommended.AverageReturnPercent,
+            BestSuccessRatePercent = bestSuccessRate,
+            BestAverageReturnPercent = bestAverageReturn,
+            Reason = reason,
+            Thresholds = thresholdRows
+                .OrderByDescending(x => x.SuccessRatePercent)
+                .ThenByDescending(x => x.AverageReturnPercent)
+                .ThenByDescending(x => x.CandidateCount)
+                .Take(5)
+                .ToList()
+        };
+    }
+
+    private sealed record BacktestSignalSample(
+        int Score,
+        SignalRecommendation Recommendation,
+        decimal ReturnPercent,
+        decimal GrossReturnPercent);
 }

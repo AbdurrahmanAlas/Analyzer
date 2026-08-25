@@ -4,17 +4,17 @@ using Analyzer.Domain.Enums;
 namespace Analyzer.Application.Services;
 
 /// <summary>
-/// Günlük Al/Sat — QUALITY_V51: yüksek güven modu (Al ≥%65, Güçlü ≥%75).
+/// Günlük Al/Sat — QUALITY_V51: yüksek güven modu (Al ≥%62, Güçlü ≥%70).
 /// Garanti değildir; geçmiş isabet geleceği garanti etmez.
 /// </summary>
 public static class SameDayExitAdvisor
 {
     // Yüksek isabet modu: az aday üretir. Amaç çok işlem değil, geçmişte
     // yeterli sayıda tekrar eden kurulumu seçmektir.
-    public const decimal MinHistoricalHitRatePercent = 65m;
-    public const decimal StrongHitRatePercent = 75m;
-    public const int MinHistoricalSamples = 12;
-    public const int StrongMinSamples = 18;
+    public const decimal MinHistoricalHitRatePercent = 62m;
+    public const decimal StrongHitRatePercent = 70m;
+    public const int MinHistoricalSamples = 10;
+    public const int StrongMinSamples = 14;
     public const int LookbackBars = 120;
     public const decimal HitTargetPercent = 0.8m;
     /// <summary>Zayıf/normal kurulumda gün bu kadar yükselmişse Al yok.</summary>
@@ -24,10 +24,10 @@ public static class SameDayExitAdvisor
     /// <summary>Güçlü kapanış yolunda üst sınır (üstü = aşırı uzama, Al yok).</summary>
     public const decimal MaxStrongCloseDayPercent = 5.8m;
     // Güçlü kapanış da istisna değildir: az örnekle iyimser Al üretmez.
-    public const decimal StrongCloseMinHitRatePercent = 65m;
-    public const decimal StrongCloseStrongHitRatePercent = 75m;
-    public const int StrongCloseMinSamples = 12;
-    public const int StrongCloseStrongMinSamples = 18;
+    public const decimal StrongCloseMinHitRatePercent = 62m;
+    public const decimal StrongCloseStrongHitRatePercent = 70m;
+    public const int StrongCloseMinSamples = 10;
+    public const int StrongCloseStrongMinSamples = 14;
 
     public sealed record Advice(
         SignalRecommendation Recommendation,

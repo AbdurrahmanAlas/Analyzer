@@ -104,10 +104,78 @@ public static class DailyTradePlanBuilder
                 strong: strong));
         }
 
-        var planBuys = buys.Take(15).ToList();
-        // Gevşek "fırsat" listesi işlem önerisi üretmez. Kanıtı geçen adaylar
-        // yukarıdaki ortak kapıdan zaten ana plana alınır.
-        var opportunityBuys = new List<DailyTradePlanItem>();
+        var planBuys = TakeDiverseBySector(
+            buys,
+            15,
+            x => x.Sector);
+
+        var opportunityBuys = TakeDiverseBySector(
+            compliant
+                .Where(x => !planBuys.Any(b => b.Symbol == x.Symbol))
+                .Where(x => x.RiskyBuyCandidate || x.OpportunityCandidate || x.NextDayPlus2Candidate || x.NextDaySurgeCandidate)
+                .OrderByDescending(x => x.OpportunityStrong)
+                .ThenByDescending(x => x.NextDaySurgeCandidate)
+                .ThenByDescending(x => x.NextDayPlus2Candidate)
+                .ThenByDescending(x => x.RiskyBuyCandidate)
+                .ThenByDescending(x => x.Score)
+                .ThenByDescending(x => x.ShortHorizonScore)
+                .ThenByDescending(x => x.SessionDayChangePercent ?? -999m)
+                .Select(x =>
+                {
+                    decimal? hitRate =
+                        x.OpportunityHitRatePercent > 0 ? x.OpportunityHitRatePercent :
+                        x.NextDaySurgeHitRatePercent > 0 ? x.NextDaySurgeHitRatePercent :
+                        x.NextDayPlus2HitRatePercent > 0 ? x.NextDayPlus2HitRatePercent :
+                        x.SameDayHitRatePercent > 0 ? x.SameDayHitRatePercent : null;
+
+                    var confidence =
+                        x.OpportunityConfidence > 0 ? x.OpportunityConfidence :
+                        x.NextDaySurgeConfidence > 0 ? x.NextDaySurgeConfidence :
+                        x.NextDayPlus2Confidence > 0 ? x.NextDayPlus2Confidence :
+                        x.SameDayHitSampleCount > 0 ? 62 : 55;
+
+                    var strong = x.OpportunityStrong || x.NextDaySurgeCandidate || x.NextDayPlus2Candidate;
+                    var signalText = x.OpportunityStrong || x.NextDaySurgeCandidate
+                        ? "Güçlü Al"
+                        : x.NextDayPlus2Candidate
+                            ? "Al"
+                            : x.RiskyBuyLabel.Contains("Güçlü", StringComparison.OrdinalIgnoreCase)
+                                ? "Güçlü Al"
+                                : "Riskli Al";
+                    var badge = signalText.Contains("Güçlü", StringComparison.OrdinalIgnoreCase)
+                        ? "bg-success"
+                        : signalText == "Al"
+                            ? "bg-primary"
+                            : "bg-warning text-dark";
+                    var sellAt = ResolveSellTime(
+                        tier: strong ? 1 : 0,
+                        confidence: confidence,
+                        hitRate: hitRate,
+                        strong: strong);
+
+                    return ToItem(
+                        x,
+                        signalText,
+                        badge,
+                        x.NextDaySurgeCandidate ? "Yarın ≥+%5 / momentum" :
+                        x.NextDayPlus2Candidate ? "Yarın ≥+%1 / teyitli fırsat" :
+                        x.OpportunityStrong ? "Fırsat modu · güçlü" :
+                        x.RiskyBuyCandidate ? "Riskli fırsat · erken aday" :
+                        "Fırsat",
+                        x.OpportunitySummary.Length > 0 ? x.OpportunitySummary :
+                        x.NextDayPlus2Summary.Length > 0 ? x.NextDayPlus2Summary :
+                        x.NextDaySurgeSummary.Length > 0 ? x.NextDaySurgeSummary :
+                        x.RiskyBuySummary,
+                        hitRate,
+                        confidence,
+                        sellAt,
+                        strong ? "tone-strong" : "tone-opportunity",
+                        tier: strong ? 1 : 0,
+                        strong: strong);
+                })
+                .ToList(),
+            8,
+            x => x.Sector);
 
         // Aynı katı eşiği bütün yarın adaylarında uygula.
         planBuys = planBuys
@@ -146,14 +214,16 @@ public static class DailyTradePlanBuilder
             StrongestBuySummary = strongestBuys.Count == 0
                 ? "En Güçlü Al için yeterli doğrulama yok · zorla aday eklenmedi."
                 : $"En Güçlü Al: {strongestBuys.Count} aday · geçmiş kanıt ve teknik teyit birlikte geçti.",
-            OpportunitySummary = "Gevşek fırsat sinyalleri işlem önerisi olarak kapatıldı."
+            OpportunitySummary = opportunityBuys.Count == 0
+                ? "Gevşek fırsat sinyalleri bugün yok."
+                : $"Gevşek fırsat listesi: {opportunityBuys.Count} aday."
         };
     }
 
     private static List<DailyTradePlanItem> BuildStrongestBuys(
         IReadOnlyList<StockAnalysisResult> compliant)
     {
-        return compliant
+        var items = compliant
             .Where(x => !x.ProfitChainSuggestSell)
             .Where(x => x.Score >= TechnicalScoreEngine.StrongBuyMinimumScore)
             .Where(x => x.ShortHorizonRecommendation is SignalRecommendation.Buy or SignalRecommendation.StrongBuy)
@@ -199,8 +269,10 @@ public static class DailyTradePlanBuilder
             .Cast<DailyTradePlanItem>()
             .OrderByDescending(x => x.HitRatePercent ?? 0m)
             .ThenBy(x => x.Symbol)
-            .Take(5)
+            .Take(10)
             .ToList();
+
+        return TakeDiverseBySector(items, 5, x => x.Sector);
     }
 
     /// <summary>Bugün bakılan planın işlem günü = bir sonraki BIST seansı (yarın / Pazartesi).</summary>
@@ -376,6 +448,9 @@ public static class DailyTradePlanBuilder
                     Sector = r.Sector,
                     Open = r.Open,
                     Close = r.Close,
+                    SessionOpenPrice = r.SessionOpenPrice,
+                    High = r.High,
+                    Low = r.Low,
                     SessionDayChangePercent = r.SessionDayChangePercent,
                     SameDayText = liveText,
                     SameDayBadge = liveBadge,
@@ -1033,6 +1108,45 @@ public static class DailyTradePlanBuilder
             RowTone = tone,
             IsOpportunity = false
         };
+    }
+
+    private static List<T> TakeDiverseBySector<T>(
+        IEnumerable<T> source,
+        int limit,
+        Func<T, string> sectorSelector)
+    {
+        var result = new List<T>(limit);
+        var leftovers = new List<T>();
+        var seenSectors = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var item in source)
+        {
+            var sector = sectorSelector(item) ?? string.Empty;
+            if (seenSectors.Add(sector))
+            {
+                result.Add(item);
+            }
+            else
+            {
+                leftovers.Add(item);
+            }
+
+            if (result.Count >= limit)
+            {
+                return result;
+            }
+        }
+
+        foreach (var item in leftovers)
+        {
+            result.Add(item);
+            if (result.Count >= limit)
+            {
+                break;
+            }
+        }
+
+        return result;
     }
 
     private static string FormatHitRateText(decimal? hitRate, bool strong, int tier)

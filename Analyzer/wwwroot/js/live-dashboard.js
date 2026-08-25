@@ -20,11 +20,17 @@
     let countdownTimer = null;
     let pendingPollTimer = null;
     let instantBuyPollTimer = null;
+    let participationQuotePollTimer = null;
     let secondsUntilRefresh = intervalSeconds;
     let isRefreshing = false;
     let hasLoadedOnce = false;
     let pendingPollAttempts = 0;
     let showAllDecisionRows = false;
+    let macroNewsLoadedOnce = false;
+    const lastGoodDashboardStorageKey = 'analyzer-live-dashboard:last-success';
+    const initialFetchTimeoutMs = 15000;
+    const initialLoadingDelayMs = 1000;
+    const pendingPollMaxAttempts = 1;
 
     let lastDashboardData = null;
     let lastInstantBuyData = null;
@@ -124,6 +130,126 @@
             </div>`;
     }
 
+    function renderCalibrationSummary(data) {
+        const section = document.getElementById('calibrationSummarySection');
+        const titleEl = document.getElementById('calibrationSummaryTitle');
+        const textEl = document.getElementById('calibrationSummaryText');
+        const scoreEl = document.getElementById('calibrationRecommendedScore');
+        const detailEl = document.getElementById('calibrationSummaryDetail');
+        const pillsEl = document.getElementById('calibrationPills');
+        if (!section || !titleEl || !textEl || !scoreEl || !detailEl || !pillsEl) return;
+
+        const recommendedScore = Number(data.calibrationRecommendedMinimumScore || 0);
+        const strongBuyCount = Number(data.calibrationStrongBuyCount || 0);
+        const buyCount = Number(data.calibrationBuyCount || 0);
+        const sellCount = Number(data.calibrationSellCount || 0);
+        const noSignals = !data.hasError && strongBuyCount === 0 && buyCount === 0 && sellCount === 0;
+
+        titleEl.textContent = data.hasError
+            ? 'Kalibrasyon önerisi — veri bekleniyor'
+            : (noSignals
+                ? 'Kalibrasyon önerisi — bugün güçlü sinyal yok'
+                : (data.calibrationSummary || 'Kalibrasyon önerisi'));
+        textEl.textContent = data.hasError
+            ? 'Canlı veri gelmediği için son başarılı tablo korunuyor.'
+            : (data.calibrationDetail || 'Canlı dağılıma göre öneri hazırlanıyor.');
+        scoreEl.textContent = noSignals ? '0' : (recommendedScore > 0 ? String(recommendedScore) : '0');
+        detailEl.textContent = data.hasError
+            ? 'Veri gelince öneri otomatik yenilenir.'
+            : (noSignals
+                ? 'Bugün güçlü/al/sat yoksa bu normaldir; sıkı filtre aday göstermiyor demektir.'
+                : 'Bu kart canlı ekranda sabit kalır; eşik çok sıkıysa daha dengeli giriş bandını gösterir.');
+        pillsEl.innerHTML = `
+            <span class="badge bg-success">Güçlü Al: ${noSignals ? '—' : strongBuyCount}</span>
+            <span class="badge bg-primary">Al: ${noSignals ? '—' : buyCount}</span>
+            <span class="badge bg-danger">Sat: ${noSignals ? '—' : sellCount}</span>`;
+    }
+
+    function saveLastGoodDashboard(data) {
+        try {
+            if (!data || data.hasError) return;
+            const snapshot = {
+                analyzedAt: data.analyzedAt,
+                marketDataDate: data.marketDataDate,
+                showTodaySignalColumn: data.showTodaySignalColumn,
+                sameDayColumnLabel: data.sameDayColumnLabel,
+                shortHorizonColumnLabel: data.shortHorizonColumnLabel,
+                isSessionOpen: data.isSessionOpen,
+                fromCache: data.fromCache,
+                stocks: data.stocks,
+                totalCount: data.totalCount,
+                strongBuyOrBuyCount: data.strongBuyOrBuyCount,
+                topSignals: data.topSignals,
+                participationBoard: data.participationBoard,
+                dailyTradePlan: data.dailyTradePlan,
+                strongestBuys: data.strongestBuys,
+                opportunityPlan: data.opportunityPlan,
+                historicalSummary: data.historicalSummary,
+                todaySignalChanges: data.todaySignalChanges,
+                calibrationRecommendedMinimumScore: data.calibrationRecommendedMinimumScore,
+                calibrationSummary: data.calibrationSummary,
+                calibrationDetail: data.calibrationDetail,
+                calibrationStrongBuyCount: data.calibrationStrongBuyCount,
+                calibrationBuyCount: data.calibrationBuyCount,
+                calibrationSellCount: data.calibrationSellCount,
+                mode: data.mode
+            };
+            localStorage.setItem(lastGoodDashboardStorageKey, JSON.stringify(snapshot));
+        } catch {
+            // Sessiz geç
+        }
+    }
+
+    function getLastGoodDashboardSnapshot() {
+        try {
+            const raw = localStorage.getItem(lastGoodDashboardStorageKey);
+            if (!raw) return null;
+            const parsed = JSON.parse(raw);
+            const stockCount = Array.isArray(parsed?.stocks) ? parsed.stocks.length : 0;
+            const participationCount = Array.isArray(parsed?.participationBoard) ? parsed.participationBoard.length : 0;
+            const topCount = Array.isArray(parsed?.topSignals) ? parsed.topSignals.length : 0;
+            if (stockCount === 0 && participationCount === 0 && topCount === 0) {
+                return null;
+            }
+            return parsed;
+        } catch {
+            return null;
+        }
+    }
+
+    function getRecentInstantBuySymbols() {
+        try {
+            const raw = localStorage.getItem('analyzer-instantbuy-recent-symbols');
+            const parsed = raw ? JSON.parse(raw) : [];
+            return Array.isArray(parsed) ? parsed.filter(Boolean).map((x) => String(x).toUpperCase()) : [];
+        } catch {
+            return [];
+        }
+    }
+
+    function saveRecentInstantBuySymbols(symbols) {
+        try {
+            localStorage.setItem('analyzer-instantbuy-recent-symbols', JSON.stringify((symbols || []).slice(0, 10)));
+        } catch {
+            // sessiz
+        }
+    }
+
+    function showSoftDataWarning(message) {
+        if (!errorBanner) return;
+        errorBanner.textContent = message;
+        errorBanner.classList.remove('d-none', 'alert-danger');
+        errorBanner.classList.add('alert-warning');
+    }
+
+    function hideDataWarning() {
+        if (!errorBanner) return;
+        errorBanner.classList.add('d-none');
+        errorBanner.classList.remove('alert-warning');
+        errorBanner.classList.add('alert-danger');
+        errorBanner.textContent = '';
+    }
+
     function resetMacroNewsUi() {
         const gate = document.getElementById('macroNewsLazyGate');
         const content = document.getElementById('macroNewsContent');
@@ -135,6 +261,52 @@
         if (status) {
             status.classList.add('d-none');
             status.textContent = '';
+        }
+    }
+
+    async function loadMacroNews(force = false) {
+        const btn = document.getElementById('loadMacroNewsBtn');
+        const status = document.getElementById('loadMacroNewsStatus');
+        if (btn) {
+            btn.disabled = true;
+        }
+        if (status) {
+            status.classList.remove('d-none');
+            status.textContent = force ? 'Yenileniyor…' : 'Yükleniyor…';
+        }
+        try {
+            const controller = new AbortController();
+            const t = setTimeout(() => controller.abort(), 12000);
+            const controlValue = (document.getElementById('horizonModeSelect') || {}).value;
+            const asOf = selectedAsOf || ((controlValue === 'live' || isIntradayPlan(controlValue)) ? '' : controlValue) || '';
+            const url = asOf
+                ? `/api/dashboard/macro-news?asOf=${encodeURIComponent(asOf)}`
+                : '/api/dashboard/macro-news';
+            const response = await fetch(url, {
+                headers: { Accept: 'application/json' },
+                signal: controller.signal
+            });
+            clearTimeout(t);
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const news = await response.json();
+            renderMacroNews(news);
+            if (lastDashboardData) {
+                lastDashboardData.macroNews = news;
+            }
+            macroNewsLoadedOnce = true;
+            if (status) {
+                const n = (news.headlines && news.headlines.length) || 0;
+                status.textContent = n > 0 ? `${n} başlık` : 'Tamam';
+            }
+            return news;
+        } catch (e) {
+            console.error(e);
+            if (status) status.textContent = 'Yüklenemedi — tekrar deneyin.';
+            return null;
+        } finally {
+            if (btn) {
+                btn.disabled = false;
+            }
         }
     }
 
@@ -165,7 +337,7 @@
         });
     }
 
-    function buildApiUrl(includeAllStocks) {
+    function buildApiUrl(includeAllStocks, forceFresh = false) {
         const params = new URLSearchParams();
         // İlk açılış: sadece katılım (hızlı). Tüm liste ayrı.
         params.set('onlyParticipationCompliant', includeAllStocks
@@ -184,6 +356,9 @@
         const asOf = selectedAsOf || ((controlValue === 'live' || isIntradayPlan(controlValue)) ? '' : controlValue);
         if (asOf) {
             params.set('asOf', asOf);
+        }
+        if (forceFresh) {
+            params.set('fresh', 'true');
         }
 
         return `/api/dashboard/live?${params.toString()}`;
@@ -240,7 +415,7 @@
             const controller = new AbortController();
             const t = setTimeout(() => controller.abort(), 12000);
             const response = await fetch(
-                `/api/dashboard/instant-quote?symbol=${encodeURIComponent(symbol)}`,
+                `/api/dashboard/instant-quote?symbol=${encodeURIComponent(symbol)}&_=${Date.now()}`,
                 { headers: { Accept: 'application/json' }, signal: controller.signal });
             clearTimeout(t);
 
@@ -252,9 +427,6 @@
             }
 
             const quote = await response.json();
-            if (quote && (quote.source || '').toLowerCase() === 'isyatirim' && lastInstantBuyData && lastInstantBuyData.isSessionOpen) {
-                return null;
-            }
             if (!lastInstantBuyData || !Array.isArray(lastInstantBuyData.items)) {
                 return quote;
             }
@@ -320,6 +492,18 @@
     function renderInstantBuy(data) {
         if (!data) return;
 
+        const recentSymbols = new Set(getRecentInstantBuySymbols());
+        const orderedInputItems = Array.isArray(data.items) ? [...data.items] : [];
+        orderedInputItems.sort((a, b) => {
+            const recA = recentSymbols.has(String(a?.symbol || '').toUpperCase()) ? 1 : 0;
+            const recB = recentSymbols.has(String(b?.symbol || '').toUpperCase()) ? 1 : 0;
+            if (recA !== recB) return recA - recB;
+            const aBuy = (a?.signalKey === 'Buy' || a?.signalKey === 'StrongBuy') ? 0 : 1;
+            const bBuy = (b?.signalKey === 'Buy' || b?.signalKey === 'StrongBuy') ? 0 : 1;
+            if (aBuy !== bBuy) return aBuy - bBuy;
+            return Number(b?.score || 0) - Number(a?.score || 0);
+        });
+
         const prevLive = {};
         if (lastInstantBuyData && Array.isArray(lastInstantBuyData.items)) {
             lastInstantBuyData.items.forEach((x) => {
@@ -329,8 +513,8 @@
             });
         }
 
-        if (Array.isArray(data.items)) {
-            data.items.forEach((item) => {
+        if (Array.isArray(orderedInputItems)) {
+            orderedInputItems.forEach((item) => {
                 const prev = prevLive[item.symbol];
                 if (!prev) return;
                 item.close = prev.close;
@@ -344,6 +528,8 @@
             });
         }
 
+        data.items = orderedInputItems;
+        saveRecentInstantBuySymbols(orderedInputItems.map((x) => x.symbol).filter(Boolean));
         lastInstantBuyData = data;
         const verdictEl = document.getElementById('instantBuyVerdict');
         const tableEl = document.getElementById('instantBuyTable');
@@ -477,6 +663,142 @@
         const symbols = lastInstantBuyData.items.map((x) => x.symbol).filter(Boolean).slice(0, 12);
         await Promise.all(symbols.map((s) => refreshInstantBuyQuote(s)));
         renderInstantBuy(lastInstantBuyData);
+    }
+
+    function getLiveQuoteDayChange(row) {
+        if (!row) {
+            return null;
+        }
+
+        const livePct = row.liveQuoteSessionDayChangePercent;
+        if (typeof livePct === 'number' && Number.isFinite(livePct)) {
+            return livePct;
+        }
+
+        const close = Number(row.close || 0);
+        const sessionOpen = Number(row.sessionOpenPrice || 0);
+        if (close > 0 && sessionOpen > 0) {
+            return ((close - sessionOpen) / sessionOpen) * 100;
+        }
+
+        const previousClose = Number(row.previousClose || 0);
+        if (close > 0 && previousClose > 0) {
+            return ((close - previousClose) / previousClose) * 100;
+        }
+
+        const fallback = Number(row.sessionDayChangePercent);
+        return Number.isFinite(fallback) ? fallback : null;
+    }
+
+    function strictLiveValue(row, value) {
+        return row && row.liveQuoteAt ? value : null;
+    }
+
+    function applyQuoteToDashboardCollections(symbol, quote) {
+        if (!symbol || !quote) {
+            return;
+        }
+
+        const close = Number(quote.close || 0);
+        const previousClose = Number(quote.previousClose || 0);
+        const sessionOpen = Number(quote.sessionOpen || 0);
+        const dayPct = typeof quote.sessionDayChangePercent === 'number'
+            ? quote.sessionDayChangePercent
+            : (close > 0 && previousClose > 0 ? ((close - previousClose) / previousClose) * 100 : null);
+
+        const applyToItem = (item) => {
+            if (!item || String(item.symbol || '').toUpperCase() !== String(symbol).toUpperCase()) {
+                return;
+            }
+            if (close > 0) item.close = close;
+            if (previousClose > 0) item.previousClose = previousClose;
+            if (sessionOpen > 0) item.sessionOpenPrice = sessionOpen;
+            if (dayPct != null) item.sessionDayChangePercent = dayPct;
+            if (dayPct != null) item.liveQuoteSessionDayChangePercent = dayPct;
+            item.liveQuoteAt = quote.fetchedAt;
+            item.liveQuoteSource = quote.source;
+        };
+
+        if (lastDashboardData) {
+            if (Array.isArray(lastDashboardData.stocks)) {
+                lastDashboardData.stocks.forEach(applyToItem);
+            }
+            if (Array.isArray(lastDashboardData.participationBoard)) {
+                lastDashboardData.participationBoard.forEach(applyToItem);
+            }
+        }
+
+        if (lastInstantBuyData && Array.isArray(lastInstantBuyData.items)) {
+            lastInstantBuyData.items.forEach((item) => {
+                if (String(item.symbol || '').toUpperCase() !== String(symbol).toUpperCase()) {
+                    return;
+                }
+                if (close > 0) item.close = close;
+                if (dayPct != null) item.sessionDayChangePercent = dayPct;
+                if (dayPct != null) item.liveQuoteSessionDayChangePercent = dayPct;
+                item.liveQuoteAt = quote.fetchedAt;
+                item.liveQuoteSource = quote.source;
+            });
+        }
+    }
+
+    async function refreshVisibleParticipationQuotes() {
+        if (!lastDashboardData || !Array.isArray(lastDashboardData.participationBoard) || document.hidden) {
+            return;
+        }
+
+        const rows = [...lastDashboardData.participationBoard]
+            .sort((a, b) => (getLiveQuoteDayChange(b) ?? -999) - (getLiveQuoteDayChange(a) ?? -999))
+            .slice(0, showAllDecisionRows ? 20 : 10);
+        const symbols = rows.map((x) => x.symbol).filter(Boolean);
+        if (symbols.length === 0) {
+            return;
+        }
+
+        const quotes = await Promise.all(symbols.map(async (symbol) => {
+            const quote = await refreshInstantBuyQuote(symbol);
+            if (quote) {
+                applyQuoteToDashboardCollections(symbol, quote);
+            }
+            return quote;
+        }));
+
+        if (quotes.some(Boolean)) {
+            renderParticipationBoard(lastDashboardData);
+        }
+    }
+
+    let allStocksQuoteRefreshRunning = false;
+
+    async function refreshLoadedAllStocksQuotes() {
+        if (allStocksQuoteRefreshRunning || document.hidden || !lastDashboardData ||
+            !lastDashboardData.allStocksLoaded || !Array.isArray(lastDashboardData.stocks)) {
+            return;
+        }
+
+        const symbols = [...new Set(lastDashboardData.stocks
+            .map((row) => String(row.symbol || '').trim().toUpperCase())
+            .filter(Boolean))];
+        if (symbols.length === 0) return;
+
+        allStocksQuoteRefreshRunning = true;
+        try {
+            for (let offset = 0; offset < symbols.length; offset += 6) {
+                const batch = symbols.slice(offset, offset + 6);
+                const quotes = await Promise.all(batch.map(async (symbol) => {
+                    const quote = await refreshInstantBuyQuote(symbol);
+                    if (quote) applyQuoteToDashboardCollections(symbol, quote);
+                    return quote;
+                }));
+
+                if (quotes.some(Boolean)) {
+                    renderTable(lastDashboardData.stocks,
+                        lastDashboardData.showTodaySignalColumn ?? lastDashboardData.isSessionOpen);
+                }
+            }
+        } finally {
+            allStocksQuoteRefreshRunning = false;
+        }
     }
 
     async function refreshInstantBuy(forceVisible) {
@@ -694,7 +1016,7 @@
                             <div class="col">
                                 <div class="text-muted small">Anlık</div>
                                 <div class="fw-semibold">${formatNumber(stock.close, 2)}</div>
-                                <div class="mt-1">${dayPctPill(stock.sessionDayChangePercent)}</div>
+                                <div class="mt-1">${dayPctPill(stock.sessionDayChangePercent)}${intradayVolatilityNote(stock)}</div>
                             </div>
                             <div class="col">
                                 <div class="text-muted small">1 Ay</div>
@@ -722,18 +1044,53 @@
         const tone = dayPct > 0 ? 'up' : dayPct < 0 ? 'down' : 'flat';
         const sign = dayPct > 0 ? '+' : '';
         const text = sign + formatNumber(dayPct, 2) + '%';
-        return `<span class="day-pct-pill day-pct-pill--${tone}${sizeClass}" title="Bugünkü seans değişimi">${text}</span>`;
+        return `<span class="day-pct-pill day-pct-pill--${tone}${sizeClass}" title="Canlı seans değişimi">${text}</span>`;
+    }
+
+    function intradayVolatilityNote(stock) {
+        const close = Number(stock?.close || 0);
+        const sessionOpen = Number(stock?.sessionOpenPrice || 0);
+        const high = Number(stock?.high || 0);
+        const low = Number(stock?.low || 0);
+        const parts = [];
+
+        if (close > 0 && sessionOpen > 0) {
+            const move = ((close - sessionOpen) / sessionOpen) * 100;
+            const sign = move > 0 ? '+' : '';
+            parts.push(`Açılış→şimdi ${sign}${formatNumber(move, 2)}%`);
+        }
+
+        if (high > 0 && low > 0) {
+            const base = sessionOpen > 0 ? sessionOpen : close;
+            if (base > 0) {
+                const swing = ((high - low) / base) * 100;
+                parts.push(`gün aralığı ${formatNumber(swing, 2)}%`);
+            }
+        }
+
+        if (parts.length === 0) {
+            return '';
+        }
+
+        return `<div class="text-muted small mt-1">${escapeHtml(parts.join(' · '))}</div>`;
     }
 
     function dayPctHeaderHtml() {
         const isPreOpen = controlKind === 'premarket';
+        const isLiveIntraday = controlKind === 'today' || isIntradayPlan();
         const dataDate = isPreOpen && lastDashboardData?.marketDataDate
             ? formatDate(lastDashboardData.marketDataDate)
             : '';
-        const label = isPreOpen ? `${dataDate || 'Son'} kapanış %` : 'Gün %';
+        const label = isPreOpen
+            ? `${dataDate || 'Son'} kapanış %`
+            : isLiveIntraday
+                ? 'Gün içi %'
+                : 'Gün %';
         const title = isPreOpen
             ? `${dataDate || 'Son tamamlanan seans'} kesin kapanış değişimi. Seans açılmadan gün içi yüzde gösterilmez.`
-            : 'Bugünkü seans değişimi (+ yeşil / − kırmızı). Al/Sat sinyali fiyat büyüklüğünden bağımsızdır.';
+            : isLiveIntraday
+                ? 'Açılıştan beri canlı seans değişimi. Gün içi oynaklık ve yön, kotasyon geldikçe güncellenir.'
+                : 'Bugünkü seans değişimi (+ yeşil / − kırmızı). Al/Sat sinyali fiyat büyüklüğünden bağımsızdır.';
         return `<span class="day-pct-header" title="${title}">${label} <span class="day-pct-header-hint" aria-hidden="true">↕</span></span>`;
     }
 
@@ -930,8 +1287,13 @@
                     ${showOutcome && horizonMode !== 'today' ? `<div class="mt-1">${outcomeBadgeHtml(stock.predictionOutcome, stock.predictionOutcomeText)}</div>` : ''}
                 </td>
                 <td><span class="text-nowrap">${escapeHtml(stock.sector)}</span></td>
-                <td class="text-end text-nowrap num fw-semibold">${formatNumber(stock.close, 2)}</td>
-                <td class="text-end text-nowrap day-pct-col">${dayPctPill(stock.sessionDayChangePercent, 'lg')}
+                <td class="text-end text-nowrap num fw-semibold">${stock.liveQuoteAt
+                    ? formatNumber(stock.close, 2)
+                    : '<span class="small text-muted">Güncelleniyor…</span>'}</td>
+                <td class="text-end text-nowrap day-pct-col">${stock.liveQuoteAt
+                    ? dayPctPill(strictLiveValue(stock, getLiveQuoteDayChange(stock)), 'lg')
+                    : '<span class="small text-muted">Canlı veri bekleniyor</span>'}
+                    ${stock.liveQuoteAt ? intradayVolatilityNote(stock) : ''}
                     ${horizonMode === 'today' && stock.profitChainLabel ? `<div class="mt-1">${chainWarnHtml(stock)}</div>` : ''}
                 </td>
                 <td>
@@ -1091,7 +1453,7 @@
                                 </td>
                                 <td><span class="text-nowrap">${row.sector || ''}</span></td>
                                 <td class="text-end fw-semibold">${formatNumber(row.close, 2)}</td>
-                                <td class="text-end day-pct-col">${dayPctPill(row.sessionDayChangePercent, 'lg')}</td>
+                                <td class="text-end day-pct-col">${dayPctPill(row.sessionDayChangePercent, 'lg')}${intradayVolatilityNote(row)}</td>
                                 <td class="text-end text-success fw-semibold">%${formatNumber(row.hitRatePercent, 0)}</td>
                                 <td class="text-end">${row.sampleCount ?? 0}</td>
                                 <td class="text-end">
@@ -1672,7 +2034,15 @@
             return;
         }
 
-        const rows = Array.isArray(data.participationBoard) ? data.participationBoard : [];
+        const recentSymbols = new Set(getRecentInstantBuySymbols());
+        const rows = Array.isArray(data.participationBoard)
+            ? [...data.participationBoard].sort((a, b) => {
+                const recA = recentSymbols.has(String(a?.symbol || '').toUpperCase()) ? 1 : 0;
+                const recB = recentSymbols.has(String(b?.symbol || '').toUpperCase()) ? 1 : 0;
+                if (recA !== recB) return recA - recB;
+                return (getLiveQuoteDayChange(b) ?? -999) - (getLiveQuoteDayChange(a) ?? -999);
+            })
+            : [];
         if (rows.length === 0) {
             container.innerHTML = `
                 <div class="alert alert-light mb-0">Katılım uygun hisse bulunamadı.</div>`;
@@ -1798,7 +2168,9 @@
         const planMinute = planNow.getHours() * 60 + planNow.getMinutes();
         const planCutoffs = { premarket: 0, plan10: 10 * 60, plan11: 11 * 60, plan12: 12 * 60, plan13: 13 * 60, plan15: 15 * 60, plan17: 17 * 60, plan18: 18 * 60 };
         const timedPlanWaiting = isIntradayPlan() && planMinute < planCutoffs[controlKind];
-        const displayRows = showOutcome ? rows : (timedPlanWaiting ? [] : rows.filter(matchesSelectedSignal));
+        // Varsayılan görünümde yalnız birkaç Al/Sat satırına kilitlenme.
+        // Katılım listesinin ilk 10'u görünsün; seçilen filtre varsa o filtre uygulansın.
+        const displayRows = showOutcome ? rows : (timedPlanWaiting ? [] : (selectedSignalFilter() ? rows.filter(matchesSelectedSignal) : rows));
         const tacticalCount = displayRows.filter((row) => (signalOf(row).text || '').toLocaleLowerCase('tr-TR').includes('teyit')).length;
         const riskyCount = displayRows.filter((row) => row.riskyBuyCandidate).length;
         const buyCount = displayRows.filter(isLongSignal).length;
@@ -1917,7 +2289,7 @@
                                 </td>
                                 <td class="text-end text-nowrap">${formatNumber(controlKind === 'premarket' ? row.close : row.open, 2)}</td>
                                 <td class="text-end fw-semibold">${controlKind === 'premarket' ? '<span class="text-muted">Henüz yok</span>' : formatNumber(row.close, 2)}</td>
-                                <td class="text-end day-pct-col">${dayPctPill(row.sessionDayChangePercent, 'lg')}</td>
+                                <td class="text-end day-pct-col">${dayPctPill(getLiveQuoteDayChange(row), 'lg')}${intradayVolatilityNote(row)}</td>
                                 <td class="text-center">${instantActionBadge(peakItem)}</td>
                                 ${timeCols}
                                 <td class="text-center">${metrics}</td>
@@ -1946,6 +2318,8 @@
                 renderParticipationBoard(data);
             });
         }
+
+        saveRecentInstantBuySymbols(rows.slice(0, 10).map((x) => x.symbol).filter(Boolean));
     }
 
     function applyDashboardData(data) {
@@ -1979,15 +2353,14 @@
 
         if (errorBanner) {
             if (data.hasError) {
-                errorBanner.textContent = data.errorMessage || 'Panel verisi yüklenemedi.';
-                errorBanner.classList.remove('d-none');
+                showSoftDataWarning(data.errorMessage || 'Panel verisi yüklenemedi.');
             } else {
-                errorBanner.classList.add('d-none');
-                errorBanner.textContent = '';
+                hideDataWarning();
             }
         }
 
         lastDashboardData = data;
+        saveLastGoodDashboard(data);
         if (typeof data.isSessionOpen === 'boolean') {
             config.isSessionOpen = data.isSessionOpen;
         }
@@ -1996,6 +2369,7 @@
 
         updateStats(data);
         try { updateCharts(data); } catch { /* charts optional */ }
+        renderCalibrationSummary(data);
         // Makro haber: ilk etapta çizme — kullanıcı "Haberleri yükle" ile
         renderDailyTradePlan(data);
         renderStrongestBuys(data);
@@ -2003,6 +2377,8 @@
         renderHistoricalSummary(data);
         renderParticipationBoard(data);
         renderTodayPlan(data);
+        void refreshVisibleParticipationQuotes();
+        void refreshAllInstantQuotes();
         // Tüm hisseler: ilk etapta çizme — kullanıcı tıklayınca
         if (data.allStocksLoaded) {
             const gate = document.getElementById('allStocksLazyGate');
@@ -2010,6 +2386,7 @@
             if (gate) gate.classList.add('d-none');
             if (wrap) wrap.classList.remove('d-none');
             renderTable(data.stocks, data.showTodaySignalColumn ?? data.isSessionOpen);
+            void refreshLoadedAllStocksQuotes();
         }
         renderTodaySignalChanges(data.todaySignalChanges);
         hasLoadedOnce = true;
@@ -2046,9 +2423,14 @@
         }
 
         isRefreshing = true;
+        let initialLoadingDelayTimer = null;
         if (!hasLoadedOnce) {
-            setLoading(true);
             setStatus('Yükleniyor...', 'warning');
+            initialLoadingDelayTimer = setTimeout(() => {
+                if (!hasLoadedOnce && isRefreshing) {
+                    setLoading(true);
+                }
+            }, initialLoadingDelayMs);
         } else {
             setStatus('Güncelleniyor...', 'warning');
         }
@@ -2063,10 +2445,10 @@
             }
 
             const controller = new AbortController();
-            const abortTimer = setTimeout(() => controller.abort(), 55000);
+            const abortTimer = setTimeout(() => controller.abort(), initialFetchTimeoutMs);
             // Geçmiş gün denetiminde yakalama oranı için yalnız katılım değil,
             // tüm takip listesi gerekir; bu nedenle otomatik olarak tam listeyi yükle.
-            const response = await fetch(buildApiUrl(isPastControl()), {
+            const response = await fetch(buildApiUrl(isPastControl(), !!forceVisible), {
                 headers: { Accept: 'application/json' },
                 signal: controller.signal
             });
@@ -2089,14 +2471,13 @@
                 }
                 isRefreshing = false;
                 if (pendingPollTimer) clearTimeout(pendingPollTimer);
-                if (pendingPollAttempts <= 60) {
-                    pendingPollTimer = setTimeout(() => refreshDashboard(true), 1500);
+                if (pendingPollAttempts <= pendingPollMaxAttempts) {
+                    pendingPollTimer = setTimeout(() => refreshDashboard(true), 1000);
                 } else {
                     setLoading(false);
                     setStatus('Zaman aşımı', 'danger');
                     if (errorBanner) {
-                        errorBanner.textContent = 'Veri hazırlanamadı. Yenile’ye basın.';
-                        errorBanner.classList.remove('d-none');
+                        showSoftDataWarning('Veri hazırlanamadı. Son başarılı tablo varsa gösteriliyor.');
                     }
                     pendingPollAttempts = 0;
                 }
@@ -2104,6 +2485,19 @@
             }
 
             pendingPollAttempts = 0;
+            if (data.hasError) {
+                const fallback = (lastDashboardData && !lastDashboardData.hasError)
+                    ? lastDashboardData
+                    : getLastGoodDashboardSnapshot();
+
+                if (fallback) {
+                    setStatus('Son başarılı veri gösteriliyor', 'warning');
+                    applyDashboardData(fallback);
+                    showSoftDataWarning(data.errorMessage || 'Panel verisi alınamadı. Son başarılı tablo gösteriliyor.');
+                    resetCountdown();
+                    return;
+                }
+            }
             try {
                 applyDashboardData(data);
             } catch (renderError) {
@@ -2119,6 +2513,12 @@
         } catch (error) {
             console.error('Dashboard yükleme hatası:', error);
             setLoading(false);
+            if (lastDashboardData && !lastDashboardData.hasError) {
+                showSoftDataWarning('Panel verisi alınamadı. Son başarılı tablo ekranda tutuluyor.');
+                setStatus('Son başarılı veri gösteriliyor', 'warning');
+                resetCountdown();
+                return;
+            }
             const msg = error && error.name === 'AbortError'
                 ? 'İstek 55sn’de bitmedi. Yenile’ye basın.'
                 : 'Panel verisi yüklenemedi. Yenile’ye basın.';
@@ -2129,8 +2529,11 @@
             }
         } finally {
             if (slowHintTimer) clearTimeout(slowHintTimer);
+            if (initialLoadingDelayTimer) clearTimeout(initialLoadingDelayTimer);
             isRefreshing = false;
             if (hasLoadedOnce) {
+                setLoading(false);
+            } else {
                 setLoading(false);
             }
         }
@@ -2147,6 +2550,10 @@
 
         if (countdownTimer) {
             clearInterval(countdownTimer);
+        }
+
+        if (participationQuotePollTimer) {
+            clearInterval(participationQuotePollTimer);
         }
 
         resetCountdown();
@@ -2169,44 +2576,36 @@
                 refreshDashboard(false);
             }
         }, intervalSeconds * 1000);
+
+        participationQuotePollTimer = setInterval(() => {
+            if (!document.hidden) {
+                void refreshVisibleParticipationQuotes();
+                void refreshLoadedAllStocksQuotes();
+            }
+        }, 12000);
     }
 
     const loadMacroNewsBtn = document.getElementById('loadMacroNewsBtn');
     if (loadMacroNewsBtn) {
-        loadMacroNewsBtn.addEventListener('click', async () => {
-            const status = document.getElementById('loadMacroNewsStatus');
-            loadMacroNewsBtn.disabled = true;
-            if (status) {
-                status.classList.remove('d-none');
-                status.textContent = 'Google News taranıyor…';
+        loadMacroNewsBtn.addEventListener('click', () => loadMacroNews(false));
+    }
+
+    const macroNewsRefreshBtn = document.getElementById('macroNewsRefreshBtn');
+    if (macroNewsRefreshBtn) {
+        macroNewsRefreshBtn.addEventListener('click', () => loadMacroNews(true));
+    }
+
+    const macroNewsModal = document.getElementById('macroNewsModal');
+    if (macroNewsModal) {
+        macroNewsModal.addEventListener('shown.bs.modal', () => {
+            if (!macroNewsLoadedOnce) {
+                loadMacroNews(false);
             }
-            try {
-                const controller = new AbortController();
-                const t = setTimeout(() => controller.abort(), 12000);
-                const controlValue = (document.getElementById('horizonModeSelect') || {}).value;
-                const asOf = selectedAsOf || ((controlValue === 'live' || isIntradayPlan(controlValue)) ? '' : controlValue) || '';
-                const url = asOf
-                    ? `/api/dashboard/macro-news?asOf=${encodeURIComponent(asOf)}`
-                    : '/api/dashboard/macro-news';
-                const response = await fetch(url, {
-                    headers: { Accept: 'application/json' },
-                    signal: controller.signal
-                });
-                clearTimeout(t);
-                if (!response.ok) throw new Error(`HTTP ${response.status}`);
-                const news = await response.json();
-                renderMacroNews(news);
-                if (lastDashboardData) {
-                    lastDashboardData.macroNews = news;
-                }
-                if (status) {
-                    const n = (news.headlines && news.headlines.length) || 0;
-                    status.textContent = n > 0 ? `${n} başlık` : 'Tamam';
-                }
-            } catch (e) {
-                console.error(e);
-                if (status) status.textContent = 'Yüklenemedi — tekrar deneyin.';
-                loadMacroNewsBtn.disabled = false;
+        });
+        macroNewsModal.addEventListener('hidden.bs.modal', () => {
+            const status = document.getElementById('loadMacroNewsStatus');
+            if (status) {
+                status.classList.add('d-none');
             }
         });
     }
@@ -2248,6 +2647,7 @@
                     lastDashboardData.strongBuyOrBuyCount = data.strongBuyOrBuyCount;
                 }
                 renderTable(data.stocks, data.showTodaySignalColumn ?? data.isSessionOpen);
+                void refreshLoadedAllStocksQuotes();
                 if (status) status.textContent = `${data.stocks?.length || 0} hisse`;
             } catch (e) {
                 console.error(e);
@@ -2345,10 +2745,23 @@
     // Kritik: sayfa acilir acilmaz veriyi cek (interval bekleme!)
     applyHorizonMode(null);
     if (deferLoad || liveEnabled) {
-        setLoading(true);
+        const snapshot = getLastGoodDashboardSnapshot();
+        if (snapshot) {
+            try {
+                applyDashboardData(snapshot);
+                setStatus('Önbellekten açıldı', 'secondary');
+                hideDataWarning();
+                setLoading(false);
+            } catch {
+                setLoading(true);
+            }
+        } else {
+            setLoading(true);
+        }
         refreshDashboard(true);
         refreshInstantBuy(false);
         scheduleInstantBuyPoll();
+        scheduleParticipationQuotePoll();
     }
 
     scheduleRefreshLoop();

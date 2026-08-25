@@ -91,6 +91,16 @@ public sealed class DashboardLiveService : IDashboardLiveService
                 KickBackgroundRefresh(includeAllStocks, cacheKey, diskPath, cacheSeconds, refreshLock, analyzeAsOf);
                 return (disk, true, false);
             }
+
+            // Son iyi tablo elde varsa, yeni analiz henüz gelmemiş olsa bile
+            // kullanıcıyı boş ekranla bırakma. Eski ama dolu tabloyu gösterip
+            // arka planda yenilemeyi sürdür.
+            if (disk is not null && disk.Results.Count > 0)
+            {
+                _cache.Set(cacheKey, disk, TimeSpan.FromSeconds(cacheSeconds));
+                KickBackgroundRefresh(includeAllStocks, cacheKey, diskPath, cacheSeconds, refreshLock, analyzeAsOf);
+                return (disk, true, false);
+            }
         }
 
         var lockTaken = await refreshLock.WaitAsync(TimeSpan.FromSeconds(45), cancellationToken);
@@ -165,6 +175,13 @@ public sealed class DashboardLiveService : IDashboardLiveService
                 IsCurrentEnough(cached!, selected, isPast))
             {
                 return (cached!, true, false);
+            }
+
+            var staleDisk = TryReadDisk(diskPath);
+            if (staleDisk is not null && staleDisk.Results.Count > 0)
+            {
+                _cache.Set(cacheKey, staleDisk, TimeSpan.FromSeconds(cacheSeconds));
+                return (staleDisk, true, false);
             }
 
             return (EmptyPendingDashboard(), false, false);

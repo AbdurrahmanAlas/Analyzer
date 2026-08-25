@@ -42,12 +42,13 @@ public static class InstantBuyMapper
                     return item;
                 })
                 .ToList();
+            strictItems = TakeDiverseBySector(strictItems, 8, x => x.Sector);
 
-            var strictSymbols = strictItems
+            var includedSymbols = strictItems
                 .Select(x => x.Symbol)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
             var radarItems = dashboard.Results
-                .Where(x => x.ParticipationCompliance.IsCompliant && !strictSymbols.Contains(x.Symbol))
+                .Where(x => x.ParticipationCompliance.IsCompliant && !includedSymbols.Contains(x.Symbol))
                 .Select(x => (Stock: x, Radar: EarlyMomentumRadar.Evaluate(x)))
                 .Where(x => x.Radar.IsCandidate)
                 .OrderByDescending(x => x.Radar.IsStrong)
@@ -65,16 +66,42 @@ public static class InstantBuyMapper
                     item.BuyAt = "Şimdi alma · 12:15 kontrol";
                     item.SellAt = null;
                     item.PeakHint = "Şimdi alma · 12:15'te fiyat/hacim yeniden teyit edilir";
+                    item.Sector = x.Stock.Sector;
                     item.IsEarlyRadar = true;
                     item.EarlyRadarScore = x.Radar.Score;
                     item.FromOpenPercent = x.Radar.FromOpenPercent;
                     item.VolumePace = x.Radar.VolumePace;
+                    includedSymbols.Add(item.Symbol);
                     return item;
                 })
                 .ToList();
+            radarItems = TakeDiverseBySector(radarItems, 4, x => x.Sector);
+
+            var watchItems = TakeDiverseBySector(
+                dashboard.Results
+                    .Where(x => x.ParticipationCompliance.IsCompliant && !includedSymbols.Contains(x.Symbol))
+                    .OrderByDescending(x => x.Score)
+                    .ThenByDescending(x => x.ShortHorizonScore)
+                    .ThenByDescending(x => x.SessionDayChangePercent ?? -999m)
+                    .Take(30)
+                    .Select(x =>
+                    {
+                        var item = MapItem(x);
+                        item.Signal = "İzle";
+                        item.SignalKey = nameof(SignalRecommendation.Hold);
+                        item.SignalBadge = "bg-secondary";
+                        item.ActionText = "İZLE";
+                        item.PeakHint = "Şimdilik izleme listesi · 12:15 teyit beklenir";
+                        item.IsEarlyRadar = false;
+                        item.Sector = x.Sector;
+                        return item;
+                    }),
+                4,
+                x => x.Sector);
 
             items = strictItems.Take(8)
                 .Concat(radarItems)
+                .Concat(watchItems)
                 .Take(12)
                 .ToList();
         }
@@ -192,6 +219,7 @@ public static class InstantBuyMapper
         {
             Symbol = x.Symbol,
             Name = x.Name,
+            Sector = x.Sector,
             Signal = x.SameDayRecommendation is SignalRecommendation.Sell or SignalRecommendation.StrongSell
                 ? "Risk izle"
                 : x.SameDayLabel,
@@ -266,5 +294,47 @@ public static class InstantBuyMapper
 
         item.ActionText = item.Signal;
         item.PeakHint = "—";
+    }
+
+    private static List<T> TakeDiverseBySector<T>(
+        IEnumerable<T> source,
+        int limit,
+        Func<T, string> sectorSelector)
+    {
+        var result = new List<T>(limit);
+        var leftovers = new List<T>();
+        var seenSectors = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var item in source)
+        {
+            var sector = sectorSelector(item) ?? string.Empty;
+            if (seenSectors.Add(sector))
+            {
+                result.Add(item);
+            }
+            else
+            {
+                leftovers.Add(item);
+            }
+
+            if (result.Count >= limit)
+            {
+                return result;
+            }
+        }
+
+        if (result.Count < limit)
+        {
+            foreach (var item in leftovers)
+            {
+                result.Add(item);
+                if (result.Count >= limit)
+                {
+                    break;
+                }
+            }
+        }
+
+        return result;
     }
 }

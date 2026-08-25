@@ -552,27 +552,52 @@ public sealed class StockAnalysisService : IStockAnalysisService
             && !stock.ProfitChainSuggestSell;
     }
 
-    private static bool IsPreMarketPlus2Candidate(StockAnalysisResult stock) =>
-        stock.ParticipationCompliance.IsCompliant
-        && stock.Score >= 58
-        && stock.ShortHorizonScore >= 52
-        && stock.Rsi is >= 45m and <= 70m
-        && stock.Close >= stock.Ema50
-        && stock.Close >= stock.Ema200
-        && stock.Macd >= stock.MacdSignal
-        && stock.VolumeChangePercent >= -45m
-        && !stock.ProfitChainSuggestSell;
+    private static bool IsPreMarketPlus2Candidate(StockAnalysisResult stock)
+    {
+        var trendOk =
+            stock.Ema50 > 0m &&
+            stock.Ema200 > 0m &&
+            stock.Close >= stock.Ema50 * 0.99m &&
+            stock.Close >= stock.Ema200 * 0.985m;
 
-    private static bool IsPreMarketSurgeCandidate(StockAnalysisResult stock) =>
-        stock.ParticipationCompliance.IsCompliant
-        && stock.Score >= 58
-        && stock.ShortHorizonScore >= 52
-        && stock.Rsi is >= 45m and <= 70m
-        && stock.Close >= stock.Ema20 * 0.98m
-        && stock.Ema20 >= stock.Ema50 * 0.97m
-        && stock.Macd >= stock.MacdSignal
-        && stock.VolumeChangePercent >= -45m
-        && !stock.ProfitChainSuggestSell;
+        var momentumOk =
+            stock.Macd >= stock.MacdSignal
+            || (stock.Score >= 60 && stock.Rsi is >= 54m and <= 74m);
+
+        return stock.ParticipationCompliance.IsCompliant
+            && stock.Score >= 55
+            && stock.ShortHorizonScore >= 50
+            && stock.Rsi is >= 42m and <= 72m
+            && trendOk
+            && momentumOk
+            && stock.VolumeChangePercent >= -60m
+            && !stock.ProfitChainSuggestSell;
+    }
+
+    private static bool IsPreMarketSurgeCandidate(StockAnalysisResult stock)
+    {
+        var trendOk =
+            stock.Ema20 > 0m &&
+            stock.Ema50 > 0m &&
+            stock.Ema200 > 0m &&
+            (
+                stock.Close >= stock.Ema20 * 0.985m ||
+                (stock.Close >= stock.Ema50 * 0.99m && stock.Close >= stock.Ema200 * 0.985m)
+            );
+
+        var momentumOk =
+            stock.Macd >= stock.MacdSignal
+            || (stock.Score >= 62 && stock.Rsi is >= 52m and <= 75m);
+
+        return stock.ParticipationCompliance.IsCompliant
+            && stock.Score >= 55
+            && stock.ShortHorizonScore >= 50
+            && stock.Rsi is >= 42m and <= 74m
+            && trendOk
+            && momentumOk
+            && stock.VolumeChangePercent >= -60m
+            && !stock.ProfitChainSuggestSell;
+    }
 
     private static int PreMarketRadarScore(StockAnalysisResult stock)
     {

@@ -62,20 +62,41 @@ public static class LiveDashboardMapper
             return MapRow(x, planItem, macro);
         }
 
-        var top = filtered
-            .Where(x => x.Recommendation is SignalRecommendation.StrongBuy
-                or SignalRecommendation.Buy)
-            .Take(10)
-            .Select(Map)
-            .ToList();
+        var top = TakeDiverseBySector(
+            dashboard.Results
+                .Where(x => tomorrowMap.ContainsKey(x.Symbol))
+                .OrderByDescending(x => x.Score)
+                .ThenByDescending(x => x.ShortHorizonScore)
+                .ThenByDescending(x => x.SessionDayChangePercent ?? -999m)
+                .Select(Map),
+            10,
+            x => x.Sector);
+
+        var liveStrongBuyCount = filtered.Count(x => x.Recommendation == SignalRecommendation.StrongBuy);
+        var liveBuyCount = filtered.Count(x => x.Recommendation == SignalRecommendation.Buy);
+        var liveSellCount = filtered.Count(x => x.Recommendation is SignalRecommendation.Sell or SignalRecommendation.StrongSell);
+        var calibrationScore = liveStrongBuyCount == 0
+            ? 78
+            : liveStrongBuyCount <= 2
+                ? 80
+                : liveStrongBuyCount <= 5
+                    ? 82
+                    : 84;
+        var calibrationSummary = liveStrongBuyCount == 0
+            ? "Güçlü Al az görünüyor; daha dengeli başlangıç eşiği 78 civarı."
+            : liveStrongBuyCount <= 2
+                ? "Güçlü Al sınırlı; 80 civarı daha dengeli bir görünüm veriyor."
+                : "Güçlü Al yeterli; 82 üstü daha sıkı ekran için uygun.";
+        var calibrationDetail = $"Bugün {liveStrongBuyCount} Güçlü Al, {liveBuyCount} Al, {liveSellCount} Sat görünümü var. Bu bant canlı dağılıma göre sabitlenir.";
 
         var nextDayTarget = BistMarketHours.GetNextTradingSessionDate();
-        var nextDaySurge = dashboard.Results
+        var nextDaySurge = TakeDiverseBySector(
+            dashboard.Results
             .Where(x => x.ParticipationCompliance.IsCompliant && x.NextDaySurgeCandidate)
             .OrderByDescending(x => x.NextDaySurgeHitRatePercent)
             .ThenByDescending(x => x.NextDaySurgeConfidence)
             .ThenByDescending(x => x.NextDaySurgeSampleCount)
-            .Take(12)
+            .Take(24)
             .Select(x => new NextDaySurgeRow
             {
                 Symbol = x.Symbol,
@@ -91,14 +112,17 @@ public static class LiveDashboardMapper
                 Reasons = x.NextDaySurgeReasons,
                 AnalysisDateText = x.AnalysisDate.ToString("dd.MM.yyyy")
             })
-            .ToList();
+            ,
+            12,
+            x => x.Sector);
 
-        var nextDayPlus2 = dashboard.Results
+        var nextDayPlus2 = TakeDiverseBySector(
+            dashboard.Results
             .Where(x => x.ParticipationCompliance.IsCompliant && x.NextDayPlus2Candidate)
             .OrderByDescending(x => x.NextDayPlus2HitRatePercent)
             .ThenByDescending(x => x.NextDayPlus2Confidence)
             .ThenByDescending(x => x.NextDayPlus2SampleCount)
-            .Take(15)
+            .Take(30)
             .Select(x => new NextDaySurgeRow
             {
                 Symbol = x.Symbol,
@@ -114,9 +138,12 @@ public static class LiveDashboardMapper
                 Reasons = x.NextDayPlus2Reasons,
                 AnalysisDateText = x.AnalysisDate.ToString("dd.MM.yyyy")
             })
-            .ToList();
+            ,
+            15,
+            x => x.Sector);
 
-        var sameDayBuys = dashboard.Results
+        var sameDayBuys = TakeDiverseBySector(
+            dashboard.Results
             .Where(x => x.ParticipationCompliance.IsCompliant &&
                         x.SameDayRecommendation is SignalRecommendation.Buy
                             or SignalRecommendation.StrongBuy
@@ -124,9 +151,10 @@ public static class LiveDashboardMapper
                             or SignalRecommendation.StrongSell)
             .OrderBy(x => TechnicalScoreEngine.GetRecommendationSortRank(x.SameDayRecommendation))
             .ThenByDescending(x => x.SessionDayChangePercent ?? -999m)
-            .Take(20)
-            .Select(Map)
-            .ToList();
+            .Take(40)
+            .Select(Map),
+            20,
+            x => x.Sector);
 
         return new LiveDashboardResponse
         {
@@ -171,6 +199,12 @@ public static class LiveDashboardMapper
             MorningChecklist = DailyTradePlanBuilder.BuildMorningChecklist(dailyPlan),
             OpportunityNote =
                 "Fırsat: isabet ≥%55. Daha çok aday, daha yüksek hata riski. Garanti değil.",
+            CalibrationRecommendedMinimumScore = calibrationScore,
+            CalibrationSummary = calibrationSummary,
+            CalibrationDetail = calibrationDetail,
+            CalibrationStrongBuyCount = liveStrongBuyCount,
+            CalibrationBuyCount = liveBuyCount,
+            CalibrationSellCount = liveSellCount,
             MacroNews = macro,
             SelectedControlDate = selected.ToString("yyyy-MM-dd"),
             SelectedControlKind = kind,
@@ -205,6 +239,8 @@ public static class LiveDashboardMapper
             Low = stock.Low,
             Close = stock.Close,
             PreviousClose = stock.PreviousClose,
+            SessionOpenPrice = stock.SessionOpenPrice,
+            LiveSessionVolume = stock.LiveSessionVolume,
             Rsi = stock.Rsi,
             Ema50 = stock.Ema50,
             Ema200 = stock.Ema200,
@@ -295,6 +331,48 @@ public static class LiveDashboardMapper
             NetAverageReturnPercent = netReturns.Count == 0 ? 0m : Math.Round(netReturns.Average(), 2),
             PricedTradeCount = netReturns.Count
         };
+    }
+
+    private static List<T> TakeDiverseBySector<T>(
+        IEnumerable<T> source,
+        int limit,
+        Func<T, string> sectorSelector)
+    {
+        var result = new List<T>(limit);
+        var leftovers = new List<T>();
+        var seenSectors = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var item in source)
+        {
+            var sector = sectorSelector(item) ?? string.Empty;
+            if (seenSectors.Add(sector))
+            {
+                result.Add(item);
+            }
+            else
+            {
+                leftovers.Add(item);
+            }
+
+            if (result.Count >= limit)
+            {
+                return result;
+            }
+        }
+
+        if (result.Count < limit)
+        {
+            foreach (var item in leftovers)
+            {
+                result.Add(item);
+                if (result.Count >= limit)
+                {
+                    break;
+                }
+            }
+        }
+
+        return result;
     }
 
     private static (string BuyAt, string SellAt, string Note, bool Confirmed) ResolveTodayTiming(

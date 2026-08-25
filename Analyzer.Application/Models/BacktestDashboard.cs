@@ -22,6 +22,8 @@ public sealed class BacktestDashboard
 
     public decimal RoundTripCostPercent { get; set; }
 
+    public BacktestCalibrationSummary Calibration { get; set; } = new();
+
     public IReadOnlyList<BacktestTradeResult> RecentSignals { get; set; } = Array.Empty<BacktestTradeResult>();
 
     public IReadOnlyList<BacktestSymbolSummary> SymbolSummaries { get; set; } =

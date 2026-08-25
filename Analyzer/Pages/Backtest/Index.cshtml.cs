@@ -21,7 +21,7 @@ public class IndexModel : PageModel
     public int HorizonTradingDays { get; set; } = 10;
 
     [BindProperty(SupportsGet = true)]
-    public int MinimumScore { get; set; } = 85;
+    public int MinimumScore { get; set; } = 82;
 
     [BindProperty(SupportsGet = true)]
     public bool OnlyParticipationCompliant { get; set; }

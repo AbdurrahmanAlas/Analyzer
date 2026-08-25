@@ -15,7 +15,14 @@ using Analyzer.Services;
 using Hangfire;
 using System.Diagnostics;
 
-var builder = WebApplication.CreateBuilder(args);
+var sourceWebRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "wwwroot"));
+var builder = Directory.Exists(sourceWebRoot)
+    ? WebApplication.CreateBuilder(new WebApplicationOptions
+    {
+        Args = args,
+        WebRootPath = sourceWebRoot
+    })
+    : WebApplication.CreateBuilder(args);
 
 // Masaüstü çalıştırmada Windows Event Log yazma izni olmayabilir. Bir ağ hatası
 // yüzünden logger'ın kendisinin uygulamayı düşürmemesi için güvenli sağlayıcılar.
@@ -391,11 +398,6 @@ app.MapGet("/api/dashboard/instant-buy", async (
             asOfDate: selected,
             forceRefresh: fresh == true);
 
-        if (!isPending && kind == "today" && BistMarketHours.IsSessionOpen())
-        {
-            await liveService.RefreshLiveDisplayQuotesAsync(dashboard, cancellationToken);
-        }
-
         var response = InstantBuyMapper.Map(
             dashboard,
             fromCache,
@@ -430,6 +432,7 @@ app.MapGet("/api/dashboard/live", async (
     bool? onlyParticipationCompliant,
     string? recommendationFilter,
     bool? includeAllStocks,
+    bool? fresh,
     DateTime? asOf,
     string? mode,
     CancellationToken cancellationToken) =>
@@ -460,12 +463,12 @@ app.MapGet("/api/dashboard/live", async (
         var (dashboard, fromCache, isPending) = await liveService.GetDashboardAsync(
             cancellationToken,
             loadAll,
-            selected);
+            selected,
+            forceRefresh: fresh == true);
 
-        if (!isPending && (kind == "today" || intradayPlanModes.Contains(kind)))
-        {
-            await liveService.RefreshLiveDisplayQuotesAsync(dashboard, cancellationToken);
-        }
+        // Panel cevabını canlı fiyat çağrılarıyla bekletme. Ana tablo hemen
+        // açılır; görünür satırların fiyatları tarayıcıdaki ayrı 30 sn'lik
+        // kotasyon döngüsünde yenilenir.
 
         // Öğle sonrası görünüm, sabah biriken fiyat/hacim verisine ek olarak
         // seçilen günün makro haber özetini de yükler. Haber tek başına Al

@@ -4,6 +4,7 @@
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <SuppressTfmSupportBuildWarnings>true</SuppressTfmSupportBuildWarnings>
   </PropertyGroup>
 
   <ItemGroup>
@@ -13,6 +14,7 @@
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="8.0.17" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="8.0.17" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Tools" Version="8.0.17">
       <PrivateAssets>all</PrivateAssets>
@@ -22,19 +24,22 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Analyzer.Application\Analyzer.Application.csproj" />
-    <ProjectReference Include="..\Analyzer.Domain\Analyzer.Domain.csproj" />
-    <ProjectReference Include="..\Analyzer.Infrastructure\Analyzer.Infrastructure.csproj" />
+    <Reference Include="Analyzer.Application">
+      <HintPath>..\Analyzer.Application\bin\Debug\net8.0\Analyzer.Application.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Analyzer.Infrastructure">
+      <HintPath>..\Analyzer.Infrastructure\bin\Debug\net8.0\Analyzer.Infrastructure.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
+    <Reference Include="Analyzer.Domain">
+      <HintPath>..\Analyzer.Domain\bin\Debug\net8.0\Analyzer.Domain.dll</HintPath>
+      <Private>true</Private>
+    </Reference>
   </ItemGroup>
 
   <ItemGroup>
     <Folder Include="Pages\Stocks\" />
   </ItemGroup>
-
-  <Target Name="StopLockedDevelopmentProcesses" BeforeTargets="PrepareForBuild" Condition="'$(Configuration)' == 'Debug' And '$(OS)' == 'Windows_NT'">
-    <Message Text="Stopping running Analyzer development processes before build to avoid locked DLL files." Importance="high" />
-    <Exec Command="cmd /c taskkill /F /IM Analyzer.exe /T &gt;nul 2&gt;nul &amp; exit /b 0" />
-    <Exec Command="cmd /c taskkill /F /IM iisexpress.exe /T &gt;nul 2&gt;nul &amp; exit /b 0" />
-  </Target>
 
 </Project>

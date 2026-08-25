@@ -99,6 +99,12 @@ public sealed class ParticipationBoardRow
 
     public decimal Close { get; set; }
 
+    public decimal? SessionOpenPrice { get; set; }
+
+    public decimal High { get; set; }
+
+    public decimal Low { get; set; }
+
     public decimal? SessionDayChangePercent { get; set; }
 
     public string SameDayText { get; set; } = "Bekle";

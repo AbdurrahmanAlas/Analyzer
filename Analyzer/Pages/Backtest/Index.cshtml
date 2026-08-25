@@ -111,6 +111,59 @@
     Başarı oranı @Model.Dashboard.SuccessRatePercent.ToString("N1")%.
 </div>
 
+<div class="card shadow-sm mb-4 border-info">
+    <div class="card-body">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+            <h2 class="h5 mb-0">Eşik kalibrasyonu</h2>
+            <span class="badge bg-info text-dark">geri dönük öneri</span>
+        </div>
+        <p class="mb-2">
+            @if (Model.Dashboard.Calibration.SampleCount == 0)
+            {
+                <span>Kalibrasyon için yeterli örnek bulunamadı.</span>
+            }
+            else
+            {
+                <span>
+                    Önerilen minimum skor <strong>@Model.Dashboard.Calibration.RecommendedMinimumScore</strong>.
+                    Bu eşikte <strong>@Model.Dashboard.Calibration.RecommendedCandidateCount</strong> aday,
+                    <strong>@Model.Dashboard.Calibration.RecommendedSuccessRatePercent.ToString("N1")%</strong> başarı
+                    ve ortalama <strong>@Model.Dashboard.Calibration.RecommendedAverageReturnPercent.ToString("N2")%</strong> net getiri görünüyor.
+                </span>
+            }
+        </p>
+        <p class="small text-muted mb-3">
+            @Model.Dashboard.Calibration.Reason
+        </p>
+        @if (Model.Dashboard.Calibration.Thresholds.Count > 0)
+        {
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Skor</th>
+                            <th class="text-end">Aday</th>
+                            <th class="text-end">Başarı</th>
+                            <th class="text-end">Ort. Getiri</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in Model.Dashboard.Calibration.Thresholds)
+                        {
+                            <tr class="@(row.MinimumScore == Model.Dashboard.Calibration.RecommendedMinimumScore ? "table-info" : string.Empty)">
+                                <td>@row.MinimumScore</td>
+                                <td class="text-end">@row.CandidateCount</td>
+                                <td class="text-end">@row.SuccessRatePercent.ToString("N1")%</td>
+                                <td class="text-end">@row.AverageReturnPercent.ToString("N2")%</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>
+
 <section class="row g-3 mb-5">
     <div class="col-lg-6">
         <div class="card h-100 shadow-sm">

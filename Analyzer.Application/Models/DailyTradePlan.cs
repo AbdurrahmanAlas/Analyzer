@@ -126,6 +126,15 @@ public sealed class ParticipationBoardRow
 
     public string TenPercentRadarNote { get; set; } = string.Empty;
 
+    /// <summary>Piyasa öncesinde yalnız sonraki seans için hesaplanan ≥+%1/+%2 adayı.</summary>
+    public bool NextSessionPlus2Candidate { get; set; }
+
+    public int NextSessionPlus2Confidence { get; set; }
+
+    public decimal NextSessionPlus2HitRatePercent { get; set; }
+
+    public int NextSessionPlus2SampleCount { get; set; }
+
     /// <summary>Yarın planı / fırsat sinyali (varsa).</summary>
     public string PlanSignalText { get; set; } = string.Empty;
 

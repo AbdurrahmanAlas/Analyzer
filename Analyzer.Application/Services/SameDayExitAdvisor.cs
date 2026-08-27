@@ -4,7 +4,7 @@ using Analyzer.Domain.Enums;
 namespace Analyzer.Application.Services;
 
 /// <summary>
-/// Günlük Al/Sat — QUALITY_V51: yüksek güven modu (Al ≥%62, Güçlü ≥%70).
+/// Günlük Al/Sat — yüksek güven modu (Al ≥%62, Güçlü ≥%68 + en az 12 örnek).
 /// Garanti değildir; geçmiş isabet geleceği garanti etmez.
 /// </summary>
 public static class SameDayExitAdvisor
@@ -12,9 +12,9 @@ public static class SameDayExitAdvisor
     // Yüksek isabet modu: az aday üretir. Amaç çok işlem değil, geçmişte
     // yeterli sayıda tekrar eden kurulumu seçmektir.
     public const decimal MinHistoricalHitRatePercent = 62m;
-    public const decimal StrongHitRatePercent = 70m;
+    public const decimal StrongHitRatePercent = 68m;
     public const int MinHistoricalSamples = 10;
-    public const int StrongMinSamples = 14;
+    public const int StrongMinSamples = 12;
     public const int LookbackBars = 120;
     public const decimal HitTargetPercent = 0.8m;
     /// <summary>Zayıf/normal kurulumda gün bu kadar yükselmişse Al yok.</summary>
@@ -25,9 +25,9 @@ public static class SameDayExitAdvisor
     public const decimal MaxStrongCloseDayPercent = 5.8m;
     // Güçlü kapanış da istisna değildir: az örnekle iyimser Al üretmez.
     public const decimal StrongCloseMinHitRatePercent = 62m;
-    public const decimal StrongCloseStrongHitRatePercent = 70m;
+    public const decimal StrongCloseStrongHitRatePercent = 68m;
     public const int StrongCloseMinSamples = 10;
-    public const int StrongCloseStrongMinSamples = 14;
+    public const int StrongCloseStrongMinSamples = 12;
 
     public sealed record Advice(
         SignalRecommendation Recommendation,

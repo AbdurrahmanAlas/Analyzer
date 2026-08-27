@@ -408,16 +408,16 @@ public sealed class StockAnalysisService : IStockAnalysisService
             var radar = EarlyMomentumRadar.Evaluate(r);
             var preMarketSurge = preMarket && IsPreMarketSurgeCandidate(r);
             r.TenPercentRadarCandidate = r.NextDayTenPercentCandidate || (r.SameDayRecommendation is not SignalRecommendation.Sell and not SignalRecommendation.StrongSell
-                && (radar.IsStrong || preMarketSurge));
+                && (radar.IsCandidate || preMarketSurge));
             r.TenPercentRadarScore = r.TenPercentRadarCandidate
-                ? (r.NextDayTenPercentCandidate ? r.NextDayTenPercentConfidence : (radar.IsStrong ? radar.Score : PreMarketRadarScore(r)))
+                ? (r.NextDayTenPercentCandidate ? r.NextDayTenPercentConfidence : (radar.IsCandidate ? radar.Score : PreMarketRadarScore(r)))
                 : 0;
             r.TenPercentRadarSummary = r.TenPercentRadarCandidate
                 ? (r.NextDayTenPercentCandidate
                     ? $"Geçmiş kalibrasyon: {r.NextDayTenPercentSummary} Örnek: {r.NextDayTenPercentSampleCount}, geçmiş isabet %{r.NextDayTenPercentHitRatePercent:N0}. Gelecek için garanti değildir."
                     : preMarketSurge
                     ? "Piyasa öncesi yüksek hareket radarı: dünkü RSI/MACD, EMA trendi, hacim değişimi ve kısa vade skoru birlikte olumlu. Tavan / +%10 olasılığı veya hedefi değildir; açılış sonrası teyit beklenir."
-                    : $"{radar.Summary} Tavan / +%10 olasılığı veya hedefi değildir; yalnız erken hareket izleme listesidir.")
+                    : $"{radar.Summary} Bu liste esnek bir momentum radarıdır; işlem öncesi canlı fiyat ve hacim teyidi gerekir.")
                 : string.Empty;
             if (r.SameDayRecommendation == SignalRecommendation.Hold &&
                 !r.RiskyBuyCandidate && radar.IsCandidate)

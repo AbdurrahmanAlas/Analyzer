@@ -3,7 +3,7 @@ using Analyzer.Application.Models;
 namespace Analyzer.Application.Services;
 
 /// <summary>
-/// Seansın ilk bölümündeki güçlü hareketleri, kesin Al sinyalini beklemeden izleme listesine alır.
+/// Seans içindeki güçlü hareketleri, kesin Al sinyalini beklemeden izleme listesine alır.
 /// Radar bir işlem önerisi değildir; yanlış pozitifleri azaltmak için fiyat, trend ve hacim birlikte aranır.
 /// </summary>
 public static class EarlyMomentumRadar
@@ -28,16 +28,14 @@ public static class EarlyMomentumRadar
             : day;
 
         if (!stock.IsTodayBar || now.TimeOfDay < new TimeSpan(10, 5, 0) ||
-            now.TimeOfDay > new TimeSpan(13, 30, 0))
+            now.TimeOfDay > new TimeSpan(17, 15, 0))
         {
             return Empty(fromOpen);
         }
 
-        // +%6 sonrası erken keşif değil, hareketin peşinden koşma riski baskındır.
-        // Radar, kesin Al katmanı değildir. İlk saatlerde büyük hareketleri
-        // kaçırmamak için erken eşik ılımlı tutulur; +%5 üstünde ise peşinden
-        // koşmayı engellemek için aday yine kapatılır.
-        if (day < 0.30m || day > 5m || fromOpen < 0.05m)
+        // Bu radar +%3–%4 kapanış potansiyelini tarar; halihazırda aşırı
+        // yükselmiş hisselerde peşinden koşma riskini azaltmak için üst sınır korunur.
+        if (day < 0.20m || day > 7m || fromOpen < 0.03m)
         {
             return Empty(fromOpen);
         }
@@ -66,11 +64,11 @@ public static class EarlyMomentumRadar
         score += volumePace >= 1.35m ? 14 : volumePace >= 0.8m ? 8 : volumePace > 0 ? 2 : 0;
         score = Math.Clamp(score, 0, 92);
 
-        var candidate = score >= 60 && (volumePace == 0m || volumePace >= 0.45m);
-        var strong = candidate && score >= 78 && volumePace >= 1.1m && day <= 4.5m;
+        var candidate = score >= 58 && (volumePace == 0m || volumePace >= 0.35m);
+        var strong = candidate && score >= 72 && (volumePace == 0m || volumePace >= 0.8m) && day <= 5.5m;
         var paceText = volumePace > 0 ? $"hacim temposu {volumePace:N1}x" : "hacim verisi sınırlı";
         var summary = candidate
-            ? $"Erken hareket: gün +%{day:N2}, açılıştan +%{fromOpen:N2}, {paceText}. Erken momentum skoru {score}/100 (yön, açılış ivmesi, hacim, RSI/MACD ve trend); olasılık veya %10 hedefi değildir. Al değil; geri çekilmede teyit bekle."
+            ? $"+%3–%4 kapanış radarı: gün +%{day:N2}, açılıştan +%{fromOpen:N2}, {paceText}. Radar skoru {score}/100 (yön, açılış ivmesi, hacim, RSI/MACD ve trend); kesin kapanış tahmini veya Al emri değildir."
             : string.Empty;
 
         return new Result(candidate, strong, score, fromOpen, volumePace, summary);

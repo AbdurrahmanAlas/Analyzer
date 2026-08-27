@@ -320,6 +320,18 @@
         return `${pad(date.getDate())}.${pad(date.getMonth() + 1)}.${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
     }
 
+    function formatQuoteTime(value) {
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) return '--:--';
+        return date.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function localTodayIso() {
+        const now = new Date();
+        const pad = (n) => String(n).padStart(2, '0');
+        return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    }
+
     function formatDate(value) {
         const date = new Date(value);
         if (Number.isNaN(date.getTime())) {
@@ -710,6 +722,10 @@
             if (!item || String(item.symbol || '').toUpperCase() !== String(symbol).toUpperCase()) {
                 return;
             }
+            if (item.analysisSessionDayChangePercent == null &&
+                typeof item.sessionDayChangePercent === 'number') {
+                item.analysisSessionDayChangePercent = item.sessionDayChangePercent;
+            }
             if (close > 0) item.close = close;
             if (previousClose > 0) item.previousClose = previousClose;
             if (sessionOpen > 0) item.sessionOpenPrice = sessionOpen;
@@ -742,29 +758,74 @@
         }
     }
 
+    function liveAdjustedEodForecast(row) {
+        const original = String(row?.eodForecastText || '');
+        const baseDay = Number(row?.analysisSessionDayChangePercent);
+        const liveDay = getLiveQuoteDayChange(row);
+        if (!row?.liveQuoteAt || !Number.isFinite(baseDay) || !Number.isFinite(liveDay)) {
+            return { text: original, low: null, high: null, closeText: null };
+        }
+
+        const values = [...original.matchAll(/([+-]?)%(\d+(?:[.,]\d+)?)/g)]
+            .map((match) => {
+                const value = Number(match[2].replace(',', '.'));
+                return match[1] === '-' ? -value : value;
+            });
+        if (values.length < 2) return { text: original, low: null, high: null, closeText: null };
+
+        const delta = liveDay - baseDay;
+        const adjusted = values.slice(0, 2).map((value) => value + delta).sort((a, b) => a - b);
+        const pct = (value) => `${value >= 0 ? '+' : '-'}%${Math.abs(value).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`;
+        return {
+            text: `Gün sonu ≈ ${pct(adjusted[0])} – ${pct(adjusted[1])}`,
+            low: adjusted[0],
+            high: adjusted[1],
+            closeText: Number(row.previousClose) > 0
+                ? `₺${(Number(row.previousClose) * (1 + ((adjusted[0] + adjusted[1]) / 2) / 100)).toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                : null
+        };
+    }
+
+    function parseForecastBand(text, closeText) {
+        const original = String(text || '');
+        const values = [...original.matchAll(/([+-]?)%(\d+(?:[.,]\d+)?)/g)]
+            .map((match) => {
+                const value = Number(match[2].replace(',', '.'));
+                return match[1] === '-' ? -value : value;
+            });
+        if (values.length < 2) return { text: original, low: null, high: null, closeText: closeText || null };
+        values.sort((a, b) => a - b);
+        return { text: original, low: values[0], high: values[1], closeText: closeText || null };
+    }
+
+    let participationQuoteRefreshRunning = false;
+
     async function refreshVisibleParticipationQuotes() {
-        if (!lastDashboardData || !Array.isArray(lastDashboardData.participationBoard) || document.hidden) {
+        if (participationQuoteRefreshRunning || !lastDashboardData ||
+            !Array.isArray(lastDashboardData.participationBoard) || document.hidden) {
             return;
         }
 
-        const rows = [...lastDashboardData.participationBoard]
-            .sort((a, b) => (getLiveQuoteDayChange(b) ?? -999) - (getLiveQuoteDayChange(a) ?? -999))
-            .slice(0, showAllDecisionRows ? 20 : 10);
-        const symbols = rows.map((x) => x.symbol).filter(Boolean);
+        const symbols = [...new Set(lastDashboardData.participationBoard
+            .map((row) => String(row.symbol || '').trim().toUpperCase())
+            .filter(Boolean))];
         if (symbols.length === 0) {
             return;
         }
 
-        const quotes = await Promise.all(symbols.map(async (symbol) => {
-            const quote = await refreshInstantBuyQuote(symbol);
-            if (quote) {
-                applyQuoteToDashboardCollections(symbol, quote);
+        participationQuoteRefreshRunning = true;
+        try {
+            for (let offset = 0; offset < symbols.length; offset += 6) {
+                const batch = symbols.slice(offset, offset + 6);
+                const quotes = await Promise.all(batch.map(async (symbol) => {
+                    const quote = await refreshInstantBuyQuote(symbol);
+                    if (quote) applyQuoteToDashboardCollections(symbol, quote);
+                    return quote;
+                }));
+                if (quotes.some(Boolean)) renderParticipationBoard(lastDashboardData);
             }
-            return quote;
-        }));
-
-        if (quotes.some(Boolean)) {
-            renderParticipationBoard(lastDashboardData);
+        } finally {
+            participationQuoteRefreshRunning = false;
         }
     }
 
@@ -1547,9 +1608,11 @@
             el.classList.toggle('d-none', controlKind !== 'live');
         });
 
-        const dateLabel = selectedAsOf
+        const dateLabel = controlKind === 'premarket'
+            ? formatDate(localTodayIso())
+            : selectedAsOf
             ? selectedAsOf.split('-').reverse().join('.')
-            : '';
+            : (data?.selectedControlDate ? formatDate(data.selectedControlDate) : '');
 
         const hero = document.getElementById('panelHeroSub');
         if (hero) {
@@ -1574,7 +1637,7 @@
                 boardTitle.textContent = `${intradayPlanMeta[controlKind].title} · işlem planı`;
             } else {
                 boardTitle.textContent = horizonMode === 'today'
-                    ? 'Katılım tablosu'
+                    ? `${dateLabel || 'Bugün'} karar ve kapanış tahmini`
                     : 'Katılım tablosu (yarın)';
             }
         }
@@ -1589,7 +1652,7 @@
                     : '';
                 boardNote.innerHTML = isIntradayPlan()
                     ? `<strong class="text-body">${intradayPlanMeta[controlKind].title}:</strong> ${intradayPlanMeta[controlKind].note}${completedDate ? ` Gösterilen fiyat: <strong class="text-body">${escapeHtml(completedDate)} kesin kapanışı</strong>.` : ''} Satırdaki Al/Sat saati koşullu plandır; garanti değildir.`
-                    : '<strong class="text-body">Anlık karar</strong>, gün içi fiyat/hacim/momentumdan üretilir. <strong class="text-body">18:00 tahmini</strong> şu anki fiyattan kapanışa beklenen yönü gösterir; garanti değildir.';
+                    : `<strong class="text-body">Ne yapmalıyım?</strong> sütunu işlem yönünü açıkça gösterir. <strong class="text-body">${escapeHtml(dateLabel || 'Bugün')} tahmini kapanış</strong> 17:00–18:00 aralığında beklenen toplam günlük yüzdeyi gösterir; garanti değildir.`;
             } else {
                 boardNote.textContent = 'Yarın planı. Alış/Satış saati yoksa alma. Garanti değil.';
             }
@@ -2050,6 +2113,11 @@
         }
 
         const isToday = horizonMode === 'today';
+        const isPremarketPlan = controlKind === 'premarket';
+        const forecastTargetDate = isPremarketPlan ? localTodayIso() : (data.selectedControlDate || localTodayIso());
+        const forecastOf = (row) => isPremarketPlan
+            ? parseForecastBand(row.tomorrowForecastText, row.tomorrowCloseEstimateText)
+            : liveAdjustedEodForecast(row);
         const showOutcome = isPastControl() || !!data.showPredictionOutcome;
         // Geçmişte başarı oranını yalnızca gerçekten "Al" denmiş girişlerde
         // hesapla. Sat, eldeki pozisyon için risk/çıkış uyarısıdır; kısa satış
@@ -2071,14 +2139,21 @@
             </div>` : '';
         const signalOf = (row) => {
             if ((selectedSignalFilter() === 'surgeradar' || !selectedSignalFilter()) && row.tenPercentRadarCandidate) {
-                return { text: `Tavan / +%10 radarı · ${Number(row.tenPercentRadarScore || 0)}/100`, badge: 'bg-warning text-dark' };
+                const radarScore = Number(row.tenPercentRadarScore || 0);
+                return {
+                    text: `${radarScore >= 72 ? 'Güçlü' : 'Riskli'} +%3–%4 kapanış adayı · ${radarScore}/100`,
+                    badge: radarScore >= 72 ? 'bg-success' : 'bg-warning text-dark'
+                };
             }
             const showCandidate = selectedSignalFilter() === 'riskybuy' || selectedSignalFilter() === 'onepercent'
                 || (!selectedSignalFilter() && isIntradayPlan());
-            if (showCandidate && row.riskyBuyCandidate) {
-                return { text: row.riskyBuyLabel || 'Kapanış +%2 adayı', badge: 'bg-warning text-dark' };
+            if (showCandidate && (isPremarketPlan ? isPremarketQualifiedPlus2(row) : row.riskyBuyCandidate)) {
+                return {
+                    text: isPremarketPlan ? 'Sonraki seans +%2 adayı' : (row.riskyBuyLabel || 'Kapanış +%2 adayı'),
+                    badge: 'bg-warning text-dark'
+                };
             }
-            if (isToday) {
+            if (isToday && !isPremarketPlan) {
                 return {
                     text: row.sameDayText || 'Bekle',
                     badge: row.sameDayBadge || 'bg-secondary'
@@ -2091,7 +2166,7 @@
 
         const signalRank = (text) => {
             const t = (text || '').toLowerCase();
-            if (t.includes('tavan') || t.includes('+%10')) return 0;
+            if (t.includes('kapanış radarı') || t.includes('kapanis radari') || t.includes('tavan') || t.includes('+%10')) return 0;
             if (t.includes('kapanış +%2 adayı') || t.includes('kapanis +%2 adayi')) return 1;
             if (t.includes('kapanış +%1 adayı') || t.includes('kapanis +%1 adayi')) return 2;
             if (t.includes('güçlü al') || t.includes('guclu al')) return 3;
@@ -2100,7 +2175,17 @@
             return 6;
         };
 
-        const rowDecision = (row) => (row.sameDayDecision || '').toLowerCase();
+        const rowDecision = (row) => {
+            if (isPremarketPlan) {
+                const text = String(row.tomorrowSignalText || '').toLocaleLowerCase('tr-TR');
+                if (text.includes('güçlü al')) return 'strongbuy';
+                if (text.includes('al') && !text.includes('alma')) return 'buy';
+                if (text.includes('güçlü sat')) return 'strongsell';
+                if (text.includes('sat')) return 'sell';
+                return 'hold';
+            }
+            return (row.sameDayDecision || '').toLowerCase();
+        };
         const isLongSignal = (row) => {
             const decision = rowDecision(row);
             const text = (signalOf(row).text || '').toLocaleLowerCase('tr-TR');
@@ -2117,6 +2202,13 @@
             const select = document.getElementById('recommendationFilterSelect');
             return (select?.value || config.recommendationFilter || '').toLowerCase();
         };
+        const isPremarketQualifiedPlus2 = (row) => isPremarketPlan
+            && row.nextSessionPlus2Candidate === true
+            && Number(row.nextSessionPlus2Confidence || 0) >= 60
+            && Number(row.nextSessionPlus2HitRatePercent || 0) >= 66
+            && Number(row.nextSessionPlus2SampleCount || 0) >= 16
+            && forecastOf(row).high != null
+            && forecastOf(row).high >= 2;
         const matchesSelectedSignal = (row) => {
             const filter = selectedSignalFilter();
             const decision = rowDecision(row);
@@ -2124,14 +2216,17 @@
                 || (isIntradayPlan()
                     && row.riskyBuyCandidate === true
                     && (row.riskyBuyLabel || '').includes('+%2'));
-            if (filter === 'riskybuy') return row.riskyBuyCandidate === true && (row.riskyBuyLabel || '').includes('+%2');
+            if (filter === 'riskybuy') return isPremarketPlan
+                ? isPremarketQualifiedPlus2(row)
+                : row.riskyBuyCandidate === true && (row.riskyBuyLabel || '').includes('+%2');
             if (filter === 'onepercent') return row.riskyBuyCandidate === true && (row.riskyBuyLabel || '').includes('+%1');
             if (filter === 'surgeradar') return row.tenPercentRadarCandidate === true;
             if (filter === 'hold') return decision === 'hold' || (!isLongSignal(row) && !isSellSignal(row));
             return decision === filter;
         };
-        const isPlus2Candidate = (row) => row.riskyBuyCandidate === true
-            && (row.riskyBuyLabel || '').includes('+%2');
+        const isPlus2Candidate = (row) => isPremarketPlan
+            ? isPremarketQualifiedPlus2(row)
+            : row.riskyBuyCandidate === true && (row.riskyBuyLabel || '').includes('+%2');
         const candidateSnapshotKey = `analyzer-plus2-candidates:${data.selectedControlDate || 'today'}:${controlKind}`;
         const activePlus2Candidates = rows.filter(isPlus2Candidate);
         let planChanges = [];
@@ -2172,7 +2267,17 @@
         // Katılım listesinin ilk 10'u görünsün; seçilen filtre varsa o filtre uygulansın.
         const displayRows = showOutcome ? rows : (timedPlanWaiting ? [] : (selectedSignalFilter() ? rows.filter(matchesSelectedSignal) : rows));
         const tacticalCount = displayRows.filter((row) => (signalOf(row).text || '').toLocaleLowerCase('tr-TR').includes('teyit')).length;
-        const riskyCount = displayRows.filter((row) => row.riskyBuyCandidate).length;
+        const isLivePlus2Candidate = (row) => {
+            const forecast = forecastOf(row);
+            if (isPremarketPlan) {
+                return isPremarketQualifiedPlus2(row);
+            }
+            return isToday && forecast.low != null && forecast.low >= 2 &&
+                (row.riskyBuyCandidate === true || isLongSignal(row));
+        };
+        const hasEntryCondition = (row) => String(row.todayBuyAt || '')
+            .toLocaleLowerCase('tr-TR').includes('giriş koşulu uygun');
+        const riskyCount = displayRows.filter(isLivePlus2Candidate).length;
         const buyCount = displayRows.filter(isLongSignal).length;
         const sellCount = displayRows.filter(isSellSignal).length;
         const decisionSummary = showOutcome ? '' : (timedPlanWaiting
@@ -2180,7 +2285,7 @@
             : displayRows.length === 0
             ? (selectedSignalFilter() === 'riskybuy' && planChanges.length
                 ? `<div class="decision-empty"><strong>PLAN DURUMU DEĞİŞTİ</strong><span>${planChanges.map((item) => `<b>${escapeHtml(item.symbol)}</b> (${escapeHtml(item.plannedAt || 'önceki plan')} → ${escapeHtml(item.changedAt || 'son kontrol')}): canlı kapanış senaryosu +%2 eşiğinin altına indi.`).join(' · ')} Bu yalnız yeni giriş planının geçersiz kaldığını belirtir; açık pozisyon için otomatik sat emri değildir.</span></div>`
-                : `<div class="decision-empty"><strong>${selectedSignalFilter() === 'hold' ? 'BEKLE SATIRI YOK' : (selectedSignalFilter() === 'riskybuy' ? 'KAPANIŞ +%2 ADAYI YOK' : (selectedSignalFilter() === 'surgeradar' ? 'TAVAN / +%10 RADAR ADAYI YOK' : (isToday ? 'BUGÜN İŞLEM YOK' : 'YARIN İÇİN İŞLEM YOK')))}</strong><span>${selectedSignalFilter() === 'hold' ? 'Bu görünümde Bekle durumundaki katılım hissesi yok.' : (selectedSignalFilter() === 'riskybuy' ? 'Canlı tahmin aralığı +%2 eşiğine ulaşan aday yok.' : (selectedSignalFilter() === 'surgeradar' ? 'Erken fiyat ivmesi, hacim temposu ve trend birlikte güçlü bir radar adayı üretmedi.' : 'Bu anda Al veya Sat üreten bir kurulum bulunmadı; zayıf tahmin eklenmez.'))}</span></div>`)
+                : `<div class="decision-empty"><strong>${selectedSignalFilter() === 'hold' ? 'BEKLE SATIRI YOK' : (selectedSignalFilter() === 'riskybuy' ? 'KAPANIŞ +%2 ADAYI YOK' : (selectedSignalFilter() === 'surgeradar' ? '+%3–%4 KAPANIŞ RADAR ADAYI YOK' : (isToday ? 'BUGÜN İŞLEM YOK' : 'YARIN İÇİN İŞLEM YOK')))}</strong><span>${selectedSignalFilter() === 'hold' ? 'Bu görünümde Bekle durumundaki katılım hissesi yok.' : (selectedSignalFilter() === 'riskybuy' ? 'Canlı tahmin aralığı +%2 eşiğine ulaşan aday yok.' : (selectedSignalFilter() === 'surgeradar' ? 'Fiyat ivmesi, hacim temposu ve trend şu anda esnek radar eşiğini birlikte geçmedi.' : 'Bu anda Al veya Sat üreten bir kurulum bulunmadı; zayıf tahmin eklenmez.'))}</span></div>`)
             : `<div class="decision-ready"><strong>${riskyCount ? `${riskyCount} Kapanış +%2 adayı / teyit` : `${buyCount ? `${buyCount} Al / teyit` : ''}${buyCount && sellCount ? ' · ' : ''}${sellCount ? `${sellCount} Sat / risk` : ''}`}${tacticalCount ? ` · ${tacticalCount} teyit bekliyor` : ''}</strong><span>${riskyCount ? 'Aday, gün içi yön, açılış ivmesi, hacim temposu, RSI/MACD ve trendden üretilir. +%2 veya %10 kesin tahmin değildir; satırdaki teyit saati gelmeden işlem yapılmaz.' : (tacticalCount ? 'Teyit Bekle, henüz Al emri değildir; saati gelince fiyat/hacim olumlu kalırsa değerlendirilir.' : 'Alış veya çıkış öncesi aracı kurum fiyatıyla tekrar teyit et.')}</span></div>`);
 
         const orderedRows = [...displayRows].sort((a, b) => {
@@ -2188,6 +2293,23 @@
                 const oa = a.predictionOutcome === 'hit' ? 0 : a.predictionOutcome === 'miss' ? 1 : 2;
                 const ob = b.predictionOutcome === 'hit' ? 0 : b.predictionOutcome === 'miss' ? 1 : 2;
                 if (oa !== ob) return oa - ob;
+            }
+            if (isToday) {
+                const forecastA = forecastOf(a);
+                const forecastB = forecastOf(b);
+                const category = (row) => isLivePlus2Candidate(row)
+                    ? 0
+                    : hasEntryCondition(row)
+                        ? 1
+                        : isSellSignal(row)
+                            ? 2
+                            : 3;
+                const categoryA = category(a);
+                const categoryB = category(b);
+                if (categoryA !== categoryB) return categoryA - categoryB;
+                if (categoryA === 0 && (forecastA.low ?? -999) !== (forecastB.low ?? -999)) {
+                    return (forecastB.low ?? -999) - (forecastA.low ?? -999);
+                }
             }
             const ra = signalRank(signalOf(a).text);
             const rb = signalRank(signalOf(b).text);
@@ -2208,11 +2330,12 @@
                         <tr>
                             <th>Hisse</th>
                             <th class="text-end">${controlKind === 'premarket' ? `${escapeHtml(formatDate(data.marketDataDate))} kapanışı` : 'Önceki kapanış'}</th>
-                            <th class="text-end">${controlKind === 'premarket' ? 'Açılış öncesi fiyat' : 'Fiyat'}</th>
+                            <th class="text-end">${controlKind === 'premarket' ? 'Açılış öncesi fiyat' : 'Anlık fiyat · saat'}</th>
                             <th class="text-end day-pct-col">${dayPctHeaderHtml()}</th>
-                            <th class="text-center">${isToday ? 'Anlık karar' : 'Yarın karar'}</th>
+                            <th class="text-center">${isToday ? `${escapeHtml(formatDate(forecastTargetDate))} ne yapmalıyım?` : 'Yarın karar'}</th>
                             ${isToday ? '<th class="text-center">İşlem planı</th>' : '<th class="text-center">Alış</th><th class="text-center">Satış</th>'}
-                            <th class="text-center">${showOutcome ? 'Sonuç' : (isToday ? 'Tahmini kapanış' : 'Yarın kapanış')}</th>
+                            ${isToday ? '<th class="text-center">Elimdeyse ne yapayım?<div class="small fw-normal text-muted">Yalnız mevcut pozisyon için</div></th>' : ''}
+                            <th class="text-center">${showOutcome ? 'Sonuç' : (isToday ? `${escapeHtml(formatDate(forecastTargetDate))} tahmini kapanış` : 'Yarın kapanış')}</th>
                             <th class="text-center">Neden</th>
                         </tr>
                     </thead>
@@ -2241,11 +2364,37 @@
                             const inPlan = !!(row.inDailyPlan || row.inOpportunityPlan);
                             const buyAt = inPlan ? (row.planBuyAt || '10:15') : '—';
                             const sellAt = inPlan ? (row.planSellAt || '—') : '—';
-                            const forecastText = isToday ? row.eodForecastText : row.tomorrowForecastText;
-                            const forecastClose = isToday ? row.eodCloseEstimateText : row.tomorrowCloseEstimateText;
-                            const forecastNote = isToday ? row.eodForecastNote : row.tomorrowForecastNote;
-                            const forecastTone = isToday ? row.eodForecastTone
+                            const liveForecast = isToday ? forecastOf(row) : null;
+                            const forecastText = isToday ? (liveForecast?.text || row.eodForecastText) : row.tomorrowForecastText;
+                            const forecastClose = isToday ? (liveForecast?.closeText || row.eodCloseEstimateText) : row.tomorrowCloseEstimateText;
+                            const forecastNote = isToday && !isPremarketPlan ? row.eodForecastNote : row.tomorrowForecastNote;
+                            const forecastTone = isToday && !isPremarketPlan ? row.eodForecastTone
                                 : ((row.tomorrowForecastText || '').includes('↑') ? 'up' : (row.tomorrowForecastText || '').includes('↓') ? 'down' : 'neutral');
+                            const currentPrice = Number(row.close || 0);
+                            const referenceClose = Number(row.previousClose || row.open || 0);
+                            const currentDayPct = Number(getLiveQuoteDayChange(row) || 0);
+                            const candidateForExit = row.riskyBuyCandidate === true || isLivePlus2Candidate(row) || isLongSignal(row);
+                            const forecastLow = liveForecast?.low != null && Number.isFinite(Number(liveForecast.low))
+                                ? Number(liveForecast.low)
+                                : currentDayPct + 0.6;
+                            const forecastHigh = liveForecast?.high != null && Number.isFinite(Number(liveForecast.high))
+                                ? Number(liveForecast.high)
+                                : currentDayPct + 1.2;
+                            const targetLowPct = Math.max(currentDayPct + 0.35, forecastLow);
+                            const targetHighPct = Math.max(targetLowPct + 0.35, forecastHigh);
+                            const targetLowPrice = referenceClose > 0 ? referenceClose * (1 + targetLowPct / 100) : 0;
+                            const targetHighPrice = referenceClose > 0 ? referenceClose * (1 + targetHighPct / 100) : 0;
+                            const protectionPrice = currentPrice > 0 ? currentPrice * 0.992 : 0;
+                            const targetReached = candidateForExit && currentPrice > 0 && targetLowPrice > 0 && currentPrice >= targetLowPrice;
+                            const exitPlan = !isToday ? '' : isSellSignal(row)
+                                ? '<span class="badge bg-danger">ELİNDEYSE: ŞİMDİ SAT / ÇIKIŞI DEĞERLENDİR</span>'
+                                : candidateForExit && targetLowPrice > 0
+                                    ? `<span class="katilim-metrics">
+                                           <span class="katilim-eod ${targetReached ? 'katilim-eod--down' : 'katilim-eod--up'}">${targetReached ? 'HEDEFE GELDİ: KÂR AL / SAT' : 'ELİNDEYSE ŞİMDİ TUT'}</span>
+                                           <span class="katilim-hit">₺${formatNumber(targetLowPrice, 2)}–₺${formatNumber(targetHighPrice, 2)} olursa KÂR AL / SAT</span>
+                                           <span class="katilim-hit text-danger">₺${formatNumber(protectionPrice, 2)} altına düşerse ÇIKIŞI DEĞERLENDİR</span>
+                                       </span>`
+                                    : '<span class="text-muted">ELİNDE DEĞİLSE İŞLEM YOK</span>';
                             const metrics = showOutcome
                                 ? outcomeBadgeHtml(row.predictionOutcome, row.predictionOutcomeText)
                                 : (forecastText
@@ -2265,14 +2414,29 @@
                                     : (sig.text || '').includes('Sat') ? 'Sell' : 'Hold',
                                 signal: sig.text
                             };
+                            const clearDecision = isStrong
+                                ? '<span class="badge bg-success">GÜÇLÜ AL · TEYİTLE</span>'
+                                : (sig.text || '') === 'Al'
+                                    ? '<span class="badge bg-primary">AL · TEYİTLE</span>'
+                                    : isSellSignal(row)
+                                        ? '<span class="badge bg-danger">ELİNDEYSE SAT</span>'
+                                        : (row.riskyBuyCandidate === true || isLivePlus2Candidate(row))
+                                            ? `<span class="badge bg-warning text-dark">AL ADAYI · ${escapeHtml(row.todayBuyAt || 'TEYİT BEKLE')}</span>`
+                                            : '<span class="badge bg-secondary">İŞLEM YOK</span>';
 
                             const tomorrowSignal = (row.tomorrowSignalText || '').toLowerCase();
                             const tomorrowSell = tomorrowSignal.includes('sat');
                             const tomorrowBuy = tomorrowSignal.includes('al') && !tomorrowSignal.includes('değil') && !tomorrowSignal.includes('degil');
-                            const timeCols = isToday ? `
+                            const timeCols = isPremarketPlan ? `
                                 <td class="text-center katilim-timing-cell">
-                                    ${(row.todayTimingConfirmed || row.riskyBuyCandidate)
-                                        ? `<span class="katilim-time buy">${escapeHtml(row.todayBuyAt || '—')}</span>${row.todaySellAt && row.todaySellAt !== '—' ? ` <span class="text-muted">→</span> <span class="katilim-time sell">${escapeHtml(row.todaySellAt)}</span>` : ''}`
+                                    ${isLongSignal(row)
+                                        ? `<span class="katilim-time buy">${escapeHtml(row.tomorrowBuyAt || '10:20 teyit')}</span> <span class="text-muted">→</span> <span class="katilim-time sell">${escapeHtml(row.tomorrowSellAt || '17:15 yeniden değerlendir')}</span>`
+                                        : `<span class="text-muted">Açılış teyidi olmadan alma</span>`}
+                                    <div class="small text-muted mt-1">${escapeHtml(row.tomorrowForecastNote || 'Önceki gün yükselişi tek başına Al nedeni değildir.')}</div>
+                                </td>` : isToday ? `
+                                <td class="text-center katilim-timing-cell">
+                                    ${(row.todayTimingConfirmed || row.riskyBuyCandidate || isLivePlus2Candidate(row))
+                                        ? `<span class="katilim-time buy">${escapeHtml((row.riskyBuyCandidate || isLivePlus2Candidate(row)) ? `AL adayı · ${row.todayBuyAt || 'teyit bekle'}` : (row.todayBuyAt || '—'))}</span>${row.todaySellAt && row.todaySellAt !== '—' ? ` <span class="text-muted">→</span> <span class="katilim-time sell">${escapeHtml(row.todaySellAt)}</span>` : ''}`
                                         : `<span class="text-muted">${escapeHtml(row.todayBuyAt || 'İşlem yok')}</span>`}
                                     <div class="small text-muted mt-1">${escapeHtml(row.todayTimingNote || '')}</div>
                                 </td>` : `
@@ -2287,11 +2451,18 @@
                                     <a class="fw-bold text-decoration-none text-reset" href="/Stocks/Details/${row.symbol}">${row.symbol}</a>
                                     <div class="small opacity-75">${row.name || ''}</div>
                                 </td>
-                                <td class="text-end text-nowrap">${formatNumber(controlKind === 'premarket' ? row.close : row.open, 2)}</td>
-                                <td class="text-end fw-semibold">${controlKind === 'premarket' ? '<span class="text-muted">Henüz yok</span>' : formatNumber(row.close, 2)}</td>
-                                <td class="text-end day-pct-col">${dayPctPill(getLiveQuoteDayChange(row), 'lg')}${intradayVolatilityNote(row)}</td>
-                                <td class="text-center">${instantActionBadge(peakItem)}</td>
+                                <td class="text-end text-nowrap">${formatNumber(controlKind === 'premarket' ? row.close : (row.previousClose || row.open), 2)}</td>
+                                <td class="text-end fw-semibold text-nowrap">${controlKind === 'premarket'
+                                    ? '<span class="text-muted">Henüz yok</span>'
+                                    : (row.liveQuoteAt
+                                        ? `${formatNumber(row.close, 2)} <span class="small text-primary ms-1">${escapeHtml(formatQuoteTime(row.liveQuoteAt))}</span><div class="small text-muted">${escapeHtml(row.liveQuoteSource || 'veri sağlayıcı')}</div>`
+                                        : '<span class="small text-muted">Canlı fiyat bekleniyor…</span>')}</td>
+                                <td class="text-end day-pct-col">${row.liveQuoteAt
+                                    ? `${dayPctPill(getLiveQuoteDayChange(row), 'lg')}${intradayVolatilityNote(row)}`
+                                    : '<span class="small text-muted">—</span>'}</td>
+                                <td class="text-center">${clearDecision}</td>
                                 ${timeCols}
+                                ${isToday ? `<td class="text-center">${exitPlan}</td>` : ''}
                                 <td class="text-center">${metrics}</td>
                                 <td class="text-center col-why">
                                     <button type="button" class="why-eye-btn" aria-label="Neden?">

@@ -14,7 +14,9 @@ public static class TechnicalScoreEngine
 {
     public const int SignalHorizonTradingDays = 10;
     public const int BuyMinimumScore = 78;
-    public const int StrongBuyMinimumScore = 85;
+    // Güçlü Al hâlâ seçicidir; 85 eşiği pratikte hiç sinyal üretmediği için
+    // geçmiş doğrulama kapıları korunarak yalnız teknik eşik 83'e çekildi.
+    public const int StrongBuyMinimumScore = 83;
 
     public sealed record ScoreResult(
         int Score,

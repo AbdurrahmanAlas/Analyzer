@@ -470,6 +470,10 @@ public static class DailyTradePlanBuilder
                     TenPercentRadarCandidate = r.TenPercentRadarCandidate,
                     TenPercentRadarScore = r.TenPercentRadarScore,
                     TenPercentRadarNote = r.TenPercentRadarSummary,
+                    NextSessionPlus2Candidate = r.NextDayPlus2Candidate,
+                    NextSessionPlus2Confidence = r.NextDayPlus2Confidence,
+                    NextSessionPlus2HitRatePercent = r.NextDayPlus2HitRatePercent,
+                    NextSessionPlus2SampleCount = r.NextDayPlus2SampleCount,
                     PlanSignalText = planText,
                     PlanSignalBadge = planBadge,
                     PlanBuyAt = active?.BuyAt ?? string.Empty,
@@ -850,7 +854,10 @@ public static class DailyTradePlanBuilder
 
         if (sell) return ("Alma", "Şimdi", "Negatif teknik sinyal; yeni pozisyon açma.", true);
 
-        if (stock.RiskyBuyCandidate)
+        // A +%2/radar candidate is not an entry signal by itself. If the
+        // technical engine has produced a real Buy signal, let the confirmed
+        // Buy branch below decide the timing; otherwise only show a recheck.
+        if (stock.RiskyBuyCandidate && !(strongBuy || buy))
         {
             if (!HasPlus2ClosePotential(stock))
             {
@@ -874,15 +881,21 @@ public static class DailyTradePlanBuilder
             };
             var entryPlan = intradayPlanMode is "plan10" or "plan11" or "plan12" or "plan13" or "plan15";
             var planReady = entryPlan && now >= planTime;
-            var buyAt = planReady
-                ? "Giriş koşulu uygun"
-                : intradayPlanMode is "plan17" or "plan18"
-                    ? "Alma · geç saat"
-                    : $"{planTime:hh\\:mm} teyit bekle";
-            return (buyAt, "17:25 yeniden değerlendir",
-                planReady
-                    ? "Plan saati geldi: risk seviyesi yüksektir. Bu bir giriş koşuludur; kesin kâr veya otomatik satış emri değildir."
-                    : "Kapanış +%2 adayı: yalnız fiyat/hacim olumlu kalırsa değerlendir; tersine dönerse alma.", false);
+            if (intradayPlanMode is "plan17" or "plan18")
+            {
+                return ("Alma · geç saat", "—", "Yeni giriş için geç saat; yalnız mevcut pozisyonunu izle.", false);
+            }
+
+            // Never display a checkpoint that has already passed. Once the
+            // selected plan has opened, schedule the next quarter-hour scan.
+            var nextQuarter = TimeSpan.FromMinutes((Math.Floor(now.TotalMinutes / 15d) + 1d) * 15d);
+            var recheckAt = planReady
+                ? (nextQuarter > planTime.Add(TimeSpan.FromMinutes(30))
+                    ? nextQuarter
+                    : planTime.Add(TimeSpan.FromMinutes(30)))
+                : planTime;
+            return ($"{recheckAt:hh\\:mm} tekrar kontrol", "—",
+                $"Şimdi alma. {recheckAt:hh\\:mm}'te fiyat, hacim ve momentum birlikte Al'a dönerse ekranda 'ŞİMDİ AL' yazacak.", false);
         }
 
         var chasing = day is > 3m;
@@ -947,18 +960,20 @@ public static class DailyTradePlanBuilder
             return ("Belirsiz", "—", range.note, range.tone);
         }
 
-        var low = Math.Round(range.low, 1);
-        var high = Math.Round(range.high, 1);
+        // Ekrandaki "gün sonu" bandı, şu andan sonraki ek hareketi değil
+        // önceki kapanışa göre beklenen toplam günlük değişimi göstermelidir.
+        var currentDay = stock.SessionDayChangePercent ?? 0m;
+        var projectedMoveLow = Math.Round(range.low, 1);
+        var projectedMoveHigh = Math.Round(range.high, 1);
+        var low = Math.Round(currentDay + projectedMoveLow, 1);
+        var high = Math.Round(currentDay + projectedMoveHigh, 1);
         if (range.tone == "down")
         {
-            low = Math.Min(low, -0.2m);
-            high = Math.Min(high, -0.1m);
+            if (low > high) (low, high) = (high, low);
         }
-        var text = range.tone == "up"
-            ? $"↑ +%{low:N1} – +%{high:N1}"
-            : $"↓ -%{Math.Abs(low):N1} – -%{Math.Abs(high):N1}";
-        var midpoint = Math.Round((low + high) / 2m, 2);
-        var estimate = Math.Round(stock.Close * (1m + midpoint / 100m), 2);
+        var text = $"Gün sonu ≈ {(low >= 0 ? "+" : "-")}%{Math.Abs(low):N1} – {(high >= 0 ? "+" : "-")}%{Math.Abs(high):N1}";
+        var remainingMidpoint = Math.Round((projectedMoveLow + projectedMoveHigh) / 2m, 2);
+        var estimate = Math.Round(stock.Close * (1m + remainingMidpoint / 100m), 2);
         return (text, $"₺{estimate:N2}", range.note, range.tone);
     }
 

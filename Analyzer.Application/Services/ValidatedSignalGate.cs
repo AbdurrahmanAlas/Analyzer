@@ -11,9 +11,9 @@ public static class ValidatedSignalGate
     public const decimal MinimumHitRatePercent = 66m;
     public const decimal MinimumLowerBoundPercent = 46m;
 
-    public const int StrongMinimumSamples = 22;
-    public const decimal StrongMinimumHitRatePercent = 71m;
-    public const decimal StrongMinimumLowerBoundPercent = 50m;
+    public const int StrongMinimumSamples = 20;
+    public const decimal StrongMinimumHitRatePercent = 69m;
+    public const decimal StrongMinimumLowerBoundPercent = 49m;
 
     public sealed record Verdict(
         bool IsVerified,

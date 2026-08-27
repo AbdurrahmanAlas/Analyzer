@@ -32,6 +32,21 @@ public static class TomorrowCloseForecastAdvisor
         else if (stock.Rsi < 30m) score -= 4m;
 
         score += Math.Clamp(stock.VolumeChangePercent / 12m, -5m, 5m);
+        score += Math.Clamp(stock.SectorPerformancePercent / 2m, -4m, 4m);
+        score += Math.Clamp(stock.MonthlyPerformancePercent / 8m, -4m, 4m);
+
+        var relativeVolume = stock.AverageVolume20 > 0
+            ? (decimal)stock.Volume / stock.AverageVolume20
+            : 1m;
+        if (relativeVolume >= 1.35m) score += 3m;
+        else if (relativeVolume < 0.65m) score -= 3m;
+
+        var intradayRangePercent = stock.Close > 0
+            ? (stock.High - stock.Low) / stock.Close * 100m
+            : 0m;
+        if (intradayRangePercent > 6m) score -= 4m;
+        else if (intradayRangePercent is > 0m and <= 3m) score += 1m;
+        if (stock.BollingerUpper > 0 && stock.Close >= stock.BollingerUpper * 0.99m) score -= 3m;
         var day = stock.SessionDayChangePercent ?? 0m;
         if (day is >= 0m and <= 3.5m) score += 2m;
         else if (day > 5m) score -= 6m; // gün sonu peşinden koşma filtresi
@@ -75,10 +90,33 @@ public static class TomorrowCloseForecastAdvisor
         {
             note += $" Makro haber etkisi: {macroNews.StanceLabel} ({macroNews.ScoreBias:+0.0;-0.0;0} puan).";
         }
+        note += $" Kontrol: teknik trend, RSI/MACD, hacim {relativeVolume:N1}x, sektör {stock.SectorPerformancePercent:+0.0;-0.0;0}%, aylık trend {stock.MonthlyPerformancePercent:+0.0;-0.0;0}% ve oynaklık {intradayRangePercent:N1}%.";
+        note += " F/K, PD/DD, ROE, borç ve bilanço verisi bu veri kaynağında yoksa puana eklenmez; değer uydurulmaz.";
 
         if (recommendation == SignalRecommendation.Hold)
         {
-            return new Forecast(recommendation, confidence, "—", "Belirsiz", note, "—", "—");
+            // Kanıt kapısını geçmemek "hiç yön hesaplanamadı" demek değildir.
+            // İşlem sinyali üretmeden düşük güvenli kapanış senaryosunu göster.
+            var rawMid = Math.Clamp((score - 50m) / 22m, -1.2m, 1.2m);
+            var spread = Math.Clamp(0.28m + intradayRangePercent / 20m, 0.30m, 0.65m);
+            var watchLow = Math.Round(rawMid - spread, 1);
+            var watchHigh = Math.Round(rawMid + spread, 1);
+            var direction = watchLow > 0m
+                ? "Yukarı eğilim"
+                : watchHigh < 0m
+                    ? "Aşağı risk"
+                    : "Yatay bant";
+            var watchMid = (watchLow + watchHigh) / 2m;
+            var watchClose = Math.Round(stock.Close * (1m + watchMid / 100m), 2);
+            var watchMove = $"{direction} · {(watchLow >= 0 ? "+" : "-")}%{Math.Abs(watchLow):N1} – {(watchHigh >= 0 ? "+" : "-")}%{Math.Abs(watchHigh):N1}";
+            return new Forecast(
+                recommendation,
+                confidence,
+                $"₺{watchClose:N2}",
+                watchMove,
+                note + " Bu düşük güvenli yön senaryosudur; Al sinyali değildir.",
+                "—",
+                "—");
         }
 
         var mid = (low + high) / 2m;

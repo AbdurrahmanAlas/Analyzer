@@ -14,6 +14,10 @@
     </div>
     <a class="btn btn-outline-primary" asp-page="/Index">Analiz Paneline Dön</a>
 </div>
+@if (ViewData["DetailLoadWarning"] is string warning)
+{
+    <div class="alert alert-warning">@warning Yerel veri kaynağı hazır olduğunda kanal grafiği burada gösterilir.</div>
+}
 
 @{
     var complianceAlertClass = Model.Stock.ParticipationCompliance.Status switch
@@ -111,7 +115,7 @@
     <div class="card-body">
         <div class="d-flex justify-content-between align-items-center mb-3">
             <h2 class="h5 mb-0">Fiyat ve Ortalama Grafiği</h2>
-            <span class="text-muted small">Kapanış / EMA50 / EMA200</span>
+            <span class="text-muted small">Kapanış / EMA50 / EMA200 / Trend kanalı</span>
         </div>
         <canvas id="priceChart" height="110"></canvas>
     </div>
@@ -156,6 +160,17 @@
         const closes = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Stock.ChartPoints.Select(x => x.Close)));
         const ema50 = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Stock.ChartPoints.Select(x => x.Ema50)));
         const ema200 = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(Model.Stock.ChartPoints.Select(x => x.Ema200)));
+        // Son fiyatlardan doğrusal trend ve ±1 standart sapma kanalı hesaplanır.
+        const n = closes.length;
+        const meanX = (n - 1) / 2;
+        const meanY = closes.reduce((a, b) => a + Number(b), 0) / Math.max(n, 1);
+        const slope = n > 1 ? closes.reduce((s, y, i) => s + (i - meanX) * (Number(y) - meanY), 0) / closes.reduce((s, _, i) => s + Math.pow(i - meanX, 2), 0) : 0;
+        const intercept = meanY - slope * meanX;
+        const trend = closes.map((_, i) => intercept + slope * i);
+        const deviation = Math.sqrt(closes.reduce((s, y, i) => s + Math.pow(Number(y) - trend[i], 2), 0) / Math.max(n, 1));
+        const channelUpper = trend.map(v => v + deviation);
+        const channelLower = trend.map(v => v - deviation);
+        const trendDirection = slope > 0.0001 ? 'Yükselen kanal' : slope < -0.0001 ? 'Düşen kanal' : 'Yatay kanal';
 
         new Chart(document.getElementById('priceChart'), {
             type: 'line',
@@ -186,6 +201,21 @@
                         borderWidth: 2,
                         pointRadius: 0,
                         tension: 0.2
+                    },
+                    {
+                        label: `${trendDirection} · orta`, data: trend,
+                        borderColor: '#6f42c1', borderWidth: 2, pointRadius: 0,
+                        borderDash: [6, 4], tension: 0
+                    },
+                    {
+                        label: 'Kanal üst sınırı', data: channelUpper,
+                        borderColor: 'rgba(111,66,193,.45)', borderWidth: 1,
+                        pointRadius: 0, borderDash: [3, 5], tension: 0
+                    },
+                    {
+                        label: 'Kanal alt sınırı', data: channelLower,
+                        borderColor: 'rgba(111,66,193,.45)', borderWidth: 1,
+                        pointRadius: 0, borderDash: [3, 5], tension: 0
                     }
                 ]
             },

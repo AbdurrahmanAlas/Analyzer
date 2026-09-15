@@ -2913,6 +2913,36 @@
         }
     });
 
+    // Hisse satırının herhangi bir yerine tıklanınca detay grafiğini aç.
+    document.addEventListener('click', (event) => {
+        const row = event.target.closest('tr[data-symbol], tr');
+        if (!row || event.target.closest('button,input,select,label')) return;
+        const linked = row.querySelector('a[href*="/Stocks/Details/"]');
+        const symbol = row.getAttribute('data-symbol') || linked?.getAttribute('href')?.split('/').pop();
+        if (!symbol) return;
+        event.preventDefault();
+        let modal = document.getElementById('stockDetailPopup');
+        if (!modal) {
+            modal = document.createElement('div');
+            modal.id = 'stockDetailPopup';
+            modal.style.cssText = 'position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:rgba(15,23,42,.65);padding:24px';
+            modal.innerHTML = `<div class="stock-detail-popup-backdrop"><div class="stock-detail-popup-card"><div class="stock-detail-popup-head"><strong id="stockDetailPopupTitle"></strong><div><button class="chart-range" data-range="60">1 saat</button><button class="chart-range" data-range="300">5 saat</button><button class="chart-range" data-range="D">1 gün</button><button class="chart-range" data-range="W">1 hafta</button><button class="chart-channel" id="stockDetailChannel">Kanal</button><button type="button" id="stockDetailPopupClose">×</button></div></div><iframe id="stockDetailPopupFrame" title="Hisse detay grafiği"></iframe></div></div>`;
+            document.body.appendChild(modal);
+            const card = modal.querySelector('.stock-detail-popup-card'); card.style.cssText = 'width:min(1200px,96vw);height:min(820px,92vh);background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.35)';
+            const head = modal.querySelector('.stock-detail-popup-head'); head.style.cssText = 'height:48px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;background:#0d6efd;color:#fff';
+            const close = modal.querySelector('#stockDetailPopupClose'); close.style.cssText = 'border:0;background:transparent;color:#fff;font-size:28px;line-height:1;cursor:pointer';
+            const frame = modal.querySelector('#stockDetailPopupFrame'); frame.style.cssText = 'width:100%;height:calc(100% - 48px);border:0';
+            modal.querySelectorAll('.chart-range,.chart-channel').forEach(btn => { btn.style.cssText = 'border:1px solid rgba(255,255,255,.7);background:transparent;color:#fff;border-radius:4px;padding:4px 7px;margin-right:4px;cursor:pointer;font-size:12px'; });
+            modal.querySelectorAll('.chart-range').forEach(btn => btn.addEventListener('click', () => { modal.dataset.range = btn.dataset.range; frame.src = `/Stocks/Details/${encodeURIComponent(modal.dataset.symbol)}`; }));
+            modal.querySelector('#stockDetailChannel').addEventListener('click', () => { frame.src = `/Stocks/Details/${encodeURIComponent(modal.dataset.symbol)}`; });
+            modal.querySelector('#stockDetailPopupClose').addEventListener('click', () => modal.remove());
+        }
+        modal.querySelector('#stockDetailPopupTitle').textContent = `${symbol} · detay grafik`;
+        modal.dataset.symbol = symbol;
+        modal.dataset.range = 'D';
+        modal.querySelector('#stockDetailPopupFrame').src = `/Stocks/Details/${encodeURIComponent(symbol)}`;
+    });
+
     // Kritik: sayfa acilir acilmaz veriyi cek (interval bekleme!)
     applyHorizonMode(null);
     if (deferLoad || liveEnabled) {

@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Analiz - Analiz</title>
+    <link rel="stylesheet" href="/lib/bootstrap/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="/css/site.css" />
+    <link rel="stylesheet" href="/Analyzer.styles.css" />
+</head>
+<body>
+    <header b-caz1g2hg8y>
+        <nav b-caz1g2hg8y class="navbar navbar-expand-sm navbar-toggleable-sm analyzer-navbar mb-3">
+            <div b-caz1g2hg8y class="container">
+                <a class="navbar-brand" href="/"><span b-caz1g2hg8y class="brand-mark">A</span> Analyzer</a>
+                <button b-caz1g2hg8y class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target=".navbar-collapse" aria-controls="navbarSupportedContent"
+                        aria-expanded="false" aria-label="Toggle navigation">
+                    <span b-caz1g2hg8y class="navbar-toggler-icon"></span>
+                </button>
+                <div b-caz1g2hg8y class="navbar-collapse collapse d-sm-inline-flex justify-content-between">
+                    <ul b-caz1g2hg8y class="navbar-nav flex-grow-1">
+                        <li b-caz1g2hg8y class="nav-item">
+                            <a class="nav-link" href="/">Analiz</a>
+                        </li>
+                        <li b-caz1g2hg8y class="nav-item">
+                            <a class="nav-link" href="/Backtest">Backtest</a>
+                        </li>
+                        <li b-caz1g2hg8y class="nav-item">
+                            <a class="nav-link" href="/Signals/History">Sinyal Geçmişi</a>
+                        </li>
+                        <li b-caz1g2hg8y class="nav-item">
+                            <a class="nav-link" href="/Participation">Katılım Uygunluk</a>
+                        </li>
+                        <li b-caz1g2hg8y class="nav-item">
+                            <a class="nav-link" href="/Data/Refresh">Veri Yenile</a>
+                        </li>
+                        <li b-caz1g2hg8y class="nav-item">
+                            <a class="nav-link" href="/Privacy">Hakkında</a>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+        </nav>
+    </header>
+    <div b-caz1g2hg8y class="container py-2">
+        <main b-caz1g2hg8y role="main" class="pb-4">
+            
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4 panel-hero analyzer-hero">
+    <div>
+        <span class="eyebrow">CANLI KARAR DESTEK PANELİ</span>
+        <h1 class="h3 mb-1">Piyasa radarı</h1>
+        <p class="mb-0 small hero-sub" id="panelHeroSub">Katılım · doğrulanmış sinyal · tahmini yön · geçmiş isabet</p>
+    </div>
+    <div class="text-end">
+        <div class="text-muted small">Son analiz</div>
+        <div class="fw-semibold" id="analyzedAt">
+            25.08.2026 09:47
+        </div>
+        <div class="text-muted small">
+            Veri: <span id="marketDataDate">25.08.2026</span>
+        </div>
+        <div class="mt-2">
+            <label class="visually-hidden" for="horizonModeSelect">Görünüm</label>
+            <select class="form-select form-select-sm" id="horizonModeSelect" name="horizonMode">
+                <option value="live" data-kind="live">Anlık Al</option>
+                <option value="premarket" data-kind="premarket">Piyasa öncesi tahmin</option>
+                <option value="plan10" data-kind="plan10">10:00 açılış planı</option>
+                <option value="plan11" data-kind="plan11">11:00 planı</option>
+                <option value="plan12" data-kind="plan12">12:00 planı</option>
+                <option value="plan13" data-kind="plan13">13:00 planı</option>
+                <option value="plan15" data-kind="plan15">15:00 planı</option>
+                <option value="plan17" data-kind="plan17">17:00 kapanış planı</option>
+                <option value="plan18" data-kind="plan18">18:00 kapanış özeti</option>
+                    <option value="2026-08-24" data-kind="past">24.08.2026 &#xB7; d&#xFC;n</option>
+                    <option value="2026-08-25" data-kind="today">25.08.2026 &#xB7; bug&#xFC;n</option>
+                    <option value="2026-08-26" data-kind="forward">26.08.2026 &#xB7; yar&#x131;n</option>
+            </select>
+            <div class="d-flex justify-content-end gap-2 mt-2">
+                <button type="button" class="btn btn-sm btn-outline-light" data-plan-mode="plan11">11:00 Planı</button>
+                <button type="button" class="btn btn-sm btn-light" data-plan-mode="plan12">12:00 Planı</button>
+            </div>
+            <div class="form-text text-end" id="horizonModeHint">Anlık Al, dün, bugün veya yarın seçin.</div>
+        </div>
+        <div class="mt-2 d-flex flex-column align-items-end gap-1">
+            <span class="badge bg-warning text-dark" id="liveStatusBadge">Yükleniyor...</span>
+            <span class="text-muted small" id="nextRefreshLabel"></span>
+            <button type="button" class="btn btn-sm btn-outline-primary" id="refreshNowBtn">Yenile</button>
+        </div>
+    </div>
+</div>
+
+<div class="alert alert-danger d-none" role="alert" id="errorBanner"></div>
+
+<section class="mb-3" id="calibrationSummarySection">
+    <div class="card shadow-sm border-info calibration-card">
+        <div class="card-body py-3">
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
+                <div>
+                    <div class="text-uppercase small text-muted mb-1">Kalibrasyon önerisi</div>
+                    <h2 class="h6 mb-1" id="calibrationSummaryTitle">Yükleniyor…</h2>
+                    <p class="small text-muted mb-0" id="calibrationSummaryText">Canlı dağılıma göre öneri hazırlanıyor.</p>
+                </div>
+                <div class="text-end">
+                    <div class="display-6 mb-0" id="calibrationRecommendedScore">—</div>
+                    <div class="small text-muted">önerilen başlangıç skoru</div>
+                </div>
+            </div>
+            <div class="d-flex flex-wrap gap-2 mt-3" id="calibrationPills">
+                <span class="badge bg-secondary">Güçlü Al: —</span>
+                <span class="badge bg-primary">Al: —</span>
+                <span class="badge bg-danger">Sat: —</span>
+            </div>
+            <p class="small text-muted mb-0 mt-3" id="calibrationSummaryDetail">
+                Canlı ekran daha dengeli aday üretsin diye öneri burada sabit görünür.
+            </p>
+        </div>
+    </div>
+</section>
+
+<section class="mb-3 mode-live" id="instantBuySection">
+    <div class="card instant-buy-card shadow-sm border-0">
+        <div class="card-body py-3">
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-2">
+                <div>
+                    <h2 class="h6 mb-1">Canlı karar ekranı</h2>
+                    <p class="small text-muted mb-0" id="instantBuyModeHint">
+                        Canlı Yahoo fiyatı · sadece teyitli sinyalde işlem saati gösterilir.
+                    </p>
+                </div>
+                <div class="text-end">
+                    <div class="instant-buy-verdict" id="instantBuyVerdict">—</div>
+                    <div class="small text-muted" id="instantBuyUpdatedAt"></div>
+                    <button type="button" class="btn btn-sm btn-primary mt-2" id="instantBuyRefreshBtn">
+                        Canlı veriyi yenile
+                    </button>
+                </div>
+            </div>
+            <div class="instant-decision-strip mb-3" id="instantDecisionStrip" aria-live="polite">
+                <div class="instant-decision-metric">
+                    <span class="instant-decision-label">CANLI FİYAT</span>
+                    <strong>Yükleniyor…</strong>
+                </div>
+                <div class="instant-decision-metric">
+                    <span class="instant-decision-label">TEYİTLİ İŞLEM</span>
+                    <strong>—</strong>
+                </div>
+                <div class="instant-decision-metric">
+                    <span class="instant-decision-label">KURAL</span>
+                    <strong>Al yoksa bekle</strong>
+                </div>
+            </div>
+            <div id="instantBuyTable">
+                <div class="alert alert-light mb-0">Yükleniyor…</div>
+            </div>
+            <div class="mt-2" id="instantBuyTradeAlert"></div>
+            <p class="small text-muted mb-0 mt-2" id="instantBuyFootnote">
+                Yatırım tavsiyesi değildir. Zarar edebilirsin.
+            </p>
+        </div>
+    </div>
+</section>
+
+<section class="mb-3" id="macroNewsSection">
+    <div class="card macro-news-card shadow-sm border-0">
+        <div class="card-body py-3">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-1">
+                <h2 class="h6 mb-0">Makro haber</h2>
+                <span class="badge bg-secondary" id="macroNewsStanceBadge">—</span>
+            </div>
+            <div id="macroNewsLazyGate" class="macro-news-lazy-gate">
+                <p class="small text-muted mb-2 mb-md-3">
+                    Seçilen kontrol gününe göre Fed/Trump · TCMB/Erdoğan · enflasyon taranır; hisse etkisi yazılır.
+                </p>
+                <button type="button" class="btn btn-sm btn-outline-primary" id="loadMacroNewsBtn">
+                    Haberleri yükle
+                </button>
+                <span class="small text-muted ms-2 d-none" id="loadMacroNewsStatus"></span>
+            </div>
+            <div id="macroNewsContent" class="d-none">
+                <p class="small text-muted mb-1" id="macroNewsSummary"></p>
+                <p class="small mb-1 d-none" id="macroNewsUpcoming"></p>
+                <div class="small text-muted mb-2" id="macroNewsBias"></div>
+                <div class="mb-2" id="macroNewsScenarios"></div>
+                <div class="mb-2" id="macroNewsStockImpacts"></div>
+                <ul class="macro-news-list mb-0" id="macroNewsHeadlines"></ul>
+            </div>
+        </div>
+    </div>
+</section>
+
+<div class="alert alert-warning" role="alert" id="loadingBanner">
+    <div class="d-flex align-items-center gap-2">
+        <div class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></div>
+        <span>Veriler yükleniyor…</span>
+    </div>
+</div>
+
+<form method="get" class="card shadow-sm mb-4 border-0 filter-bar" id="mainFilterForm">
+    <div class="card-body py-3">
+        <div class="row g-3 align-items-end">
+            <div class="col-md-5">
+                <label class="form-label small text-muted mb-1" for="RecommendationFilter">Radar / işlem türü</label>
+                <select class="form-select form-select-sm" id="recommendationFilterSelect" name="RecommendationFilter">
+                    <option value="">Özet · %10 / %2 / Güçlü Al / Al / Sat</option>
+                    <option value="SurgeRadar">Tavan / +%10 hareket radarı</option>
+                    <option value="RiskyBuy">Kapanış +%2 adayı</option>
+                    <option value="StrongBuy">Güçlü Al</option>
+                    <option value="Buy">Al</option>
+                    <option value="Sell">Sat</option>
+                    <option value="StrongSell">Güçlü Sat</option>
+                </select>
+            </div>
+            <div class="col-md-4">
+                <div class="form-check mt-3">
+                    <input class="form-check-input" id="onlyParticipationCheck" type="checkbox" data-val="true" data-val-required="The OnlyParticipationCompliant field is required." name="OnlyParticipationCompliant" value="true" />
+                    <label class="form-check-label" for="OnlyParticipationCompliant">Sadece katılım</label>
+                </div>
+            </div>
+            <div class="col-md-2 d-flex gap-2">
+                <button type="submit" class="btn btn-sm btn-primary">Filtrele</button>
+                <a class="btn btn-sm btn-outline-secondary" href="/">Temizle</a>
+            </div>
+        </div>
+    </div>
+<input name="OnlyParticipationCompliant" type="hidden" value="false" /></form>
+
+<section class="mb-4 mode-tomorrow" id="dailyTradePlanSection">
+    <div class="card katilim-plan-card shadow-sm border-0">
+        <div class="card-body">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                <h2 class="h5 mb-0">Katılım planı (yarın)</h2>
+                <span class="badge katilim-mode-badge" id="dailyPlanModeBadge">—</span>
+            </div>
+            <p class="katilim-plan-summary mb-3" id="dailyPlanSummary"></p>
+            <div class="row g-2 mb-3 small text-muted" id="dailyPlanClockRow">
+                <div class="col-auto">Alış <strong class="text-dark" id="dailyPlanBuyTime">10:15</strong></div>
+                <div class="col-auto">Satış <strong class="text-dark" id="dailyPlanHardExit">—</strong></div>
+                <div class="col-auto">İşlem günü <strong class="text-dark" id="dailyPlanTradeDate">—</strong></div>
+            </div>
+            <ol class="d-none" id="dailyPlanSteps"></ol>
+            <div class="d-none" id="dailyPlanChecks"></div>
+            <div id="dailyPlanBuysTable">
+                <div class="alert alert-light mb-0">Yükleniyor…</div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section class="mb-4 mode-tomorrow" id="strongestBuySection">
+    <div class="card shadow-sm border-success">
+        <div class="card-body">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                <h2 class="h5 mb-0">En Güçlü Al</h2>
+                <span class="badge bg-success">çok sıkı filtre</span>
+            </div>
+            <p class="small text-muted mb-3" id="strongestBuySummary">Yeterli geçmiş örnek + teknik teyit birlikte aranır. Aday yoksa boş kalır.</p>
+            <div id="strongestBuyTable"><div class="alert alert-light mb-0">Yükleniyor…</div></div>
+        </div>
+    </div>
+</section>
+
+<section class="mb-4 mode-tomorrow" id="opportunityPlanSection">
+    <div class="card opportunity-plan-card shadow-sm border-0">
+        <div class="card-body">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                <h2 class="h5 mb-0">Fırsat katılım tablosu</h2>
+                <span class="badge bg-warning text-dark">gevşek · riskli</span>
+            </div>
+            <p class="small text-muted mb-3" id="opportunityPlanSummary">
+                Sıkı planda yoksa. Daha çok aday, daha yüksek hata riski.
+            </p>
+            <div id="opportunityPlanTable">
+                <div class="alert alert-light mb-0">Yükleniyor…</div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section class="mb-4 d-none" id="historicalOutcomeSection" aria-live="polite">
+    <div class="card historical-outcome-card border-0">
+        <div class="card-body">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <div>
+                    <span class="eyebrow-dark">GEÇMİŞ GÜN DENETİMİ</span>
+                    <h2 class="h5 mb-0">Tahminler ne kadar tuttu?</h2>
+                </div>
+                <span class="historical-cost-badge">Maliyet: %0,30</span>
+            </div>
+            <div class="historical-metric-grid" id="historicalOutcomeSummary"></div>
+            <p class="small text-muted mb-0 mt-3">
+                Yakalama: ertesi gün en az %0,30 yükselen hisseler içinde önceden Al denilenler.
+                Net sonuç: Al sinyalinden sonraki açılış–kapanış getirisi, eşit ağırlık ve %0,30 toplam maliyet varsayımı.
+            </p>
+        </div>
+    </div>
+</section>
+
+<section class="mb-4" id="participationBoardSection">
+    <div class="card katilim-board-card shadow-sm border-0">
+        <div class="card-body">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                <h2 class="h5 mb-0" id="participationBoardTitle">Katılım tablosu</h2>
+                <span class="badge katilim-pill">XKTUM</span>
+            </div>
+            <p class="small text-muted mb-3" id="participationBoardNote">
+                Gün içi hareketten anlık karar ve 18:00 yön tahmini. Garanti değildir.
+            </p>
+            <div id="participationBoardTable">
+                <div class="alert alert-light mb-0">Yükleniyor…</div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<section class="mb-4 d-none mode-today" id="signalChangesSection">
+    <div class="card shadow-sm border-0">
+        <div class="card-body">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <h2 class="h5 mb-0">Teyitli sinyal değişimleri</h2>
+                <span class="badge bg-secondary" id="sessionOpenBadge">
+                    Seans d&#x131;&#x15F;&#x131;
+                </span>
+            </div>
+            <div id="todaySignalChanges">
+                <div class="alert alert-light mb-0">Bugün henüz değişim yok.</div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<div class="row g-3 mb-4">
+    <div class="col-6 col-md-3">
+        <div class="card h-100 shadow-sm border-0 stat-card">
+            <div class="card-body py-3">
+                <div class="text-muted small">Hisse</div>
+                <div class="fs-4 fw-bold" id="statTotalCount">0</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card h-100 shadow-sm border-0 stat-card">
+            <div class="card-body py-3">
+                <div class="text-muted small" id="statBuyLabel">Al / Güçlü Al</div>
+                <div class="fs-4 fw-bold" id="statBuyCount">0</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card h-100 shadow-sm border-0 stat-card">
+            <div class="card-body py-3">
+                <div class="text-muted small">Ort. skor</div>
+                <div class="fs-4 fw-bold" id="statAvgScore">0</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card h-100 shadow-sm border-0 stat-card">
+            <div class="card-body py-3">
+                <div class="text-muted small">Katılım</div>
+                <div class="fs-4 fw-bold text-success" id="statCompliantCount">0</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<section class="mb-4">
+    <div class="stocks-panel">
+        <div class="mb-2 d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <h2 class="h5 mb-0" id="allStocksTitle">Tüm hisseler</h2>
+            <span class="text-muted small" id="allStocksModeHint">İsteğe bağlı · kasmasın diye sonra yüklenir</span>
+        </div>
+        <div class="alert alert-info d-none" role="alert" id="emptyFilterAlert">
+            Filtreye uyan hisse yok. <a class="alert-link" href="/">Temizle</a>
+        </div>
+        <div id="allStocksLazyGate" class="all-stocks-lazy-gate mb-2">
+            <p class="small text-muted mb-2 mb-md-3">
+                İlk açılışta sadece katılım planı yüklenir. Tüm takip listesini görmek için:
+            </p>
+            <button type="button" class="btn btn-sm btn-outline-primary" id="loadAllStocksBtn">
+                Tüm hisseleri yükle
+            </button>
+            <span class="small text-muted ms-2 d-none" id="loadAllStocksStatus"></span>
+        </div>
+        <div class="table-responsive stocks-table-wrap d-none" id="allStocksTableWrap">
+            <table class="table table-hover align-middle mb-0 stocks-table">
+                <thead>
+                    <tr>
+                        <th>Hisse</th>
+                        <th>Sektör</th>
+                        <th class="text-end">Anlık</th>
+                        <th class="text-end day-pct-col">
+                            <span class="day-pct-header" title="Bugünkü seans değişimi (+ yeşil / − kırmızı). Al/Sat sinyali fiyat büyüklüğünden bağımsızdır.">Gün % <span class="day-pct-header-hint" aria-hidden="true">↕</span></span>
+                        </th>
+                        <th>Katılım</th>
+                        <th class="text-end">Skor</th>
+                        <th class="text-center signal-col col-bugun" id="sameDayColHeader">Bugün</th>
+                        <th class="text-center col-bugun" id="todayTimingColHeader">Bugün planı</th>
+                        <th class="text-center signal-col col-yarin" id="tomorrowColHeader">Yarın</th>
+                        <th class="text-center signal-col" id="shortHorizonColHeader">2g</th>
+                        <th class="text-center signal-col">10g</th>
+                        <th class="text-center col-why" title="Neden bu sinyal?">Neden</th>
+                    </tr>
+                </thead>
+                <tbody id="stocksTableBody">
+                    <tr id="stocksLoadingRow">
+                        <td colspan="11" class="text-center text-muted py-4">Henüz yüklenmedi.</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+</section>
+
+<div class="d-none" id="morningChecklistSection">
+    <span id="morningBuySummary"></span>
+    <span id="morningTradeDateBadge"></span>
+    <span id="morningChecklistHeadline"></span>
+    <div id="morningChecklistItems"></div>
+    <span id="morningRuleNote"></span>
+    <button type="button" id="morningCopyBtn"></button>
+    <div id="morningBuyBanner"></div>
+</div>
+<div class="d-none" id="nextDaySurgeSection"><div id="nextDaySurgeNote"></div><div id="nextDaySurgeTable"></div><span id="nextDaySurgeTargetBadge"></span></div>
+<div class="d-none" id="nextDayPlus2Section"><div id="nextDayPlus2Note"></div><div id="nextDayPlus2Table"></div><span id="nextDayPlus2TargetBadge"></span></div>
+<div class="d-none" id="sameDayBuySection"><div id="sameDayBuyNote"></div><div id="sameDayBuyTable"></div><span id="sameDayBuyDateBadge"></span></div>
+<div class="d-none" id="topOpportunitiesContainer"></div>
+<canvas class="d-none" id="topScoresChart"></canvas>
+<canvas class="d-none" id="sectorPerformanceChart"></canvas>
+
+
+        </main>
+    </div>
+
+    <footer b-caz1g2hg8y class="border-top footer text-muted">
+        <div b-caz1g2hg8y class="container">
+            &copy; 2026 - Analiz - <a href="/Privacy">Hakkında</a>
+        </div>
+    </footer>
+
+    <script src="/lib/jquery/dist/jquery.min.js"></script>
+    <script src="/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="/js/site.js"></script>
+
+    
+    <script>
+        window.liveDashboardConfig = {
+            enabled: true,
+            deferDataLoad: true,
+            intervalSeconds: 45,
+            instantBuyPollSeconds: 30,
+            onlyParticipationCompliant: false,
+            recommendationFilter: '',
+            isSessionOpen: false,
+            horizonMode: 'tomorrow'
+        };
+    </script>
+    <script src="/js/live-dashboard.js"></script>
+
+</body>
+</html>
+

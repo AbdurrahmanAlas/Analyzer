@@ -23,7 +23,9 @@ public class DetailsModel : PageModel
 
         if (stock is null)
         {
-            return NotFound();
+            ViewData["DetailLoadWarning"] = $"{symbol} için geçmiş grafik verisi bulunamadı.";
+            Stock = new StockDetailDashboard { Symbol = symbol?.ToUpperInvariant() ?? "-" };
+            return Page();
         }
 
         Stock = stock;

@@ -903,7 +903,8 @@ main {
 }
 
 .katilim-board-table tbody tr.tone-al {
-  background: linear-gradient(90deg, #7dd3fc, #bae6fd 50%, #f0f9ff);
+  background: linear-gradient(90deg, #dcfce7, #f0fdf4 55%, #ffffff);
+  box-shadow: inset 4px 0 0 #16a34a;
 }
 
 .katilim-board-table tbody tr.tone-up {
@@ -912,11 +913,18 @@ main {
 
 .katilim-board-table tbody tr.tone-down {
   background: linear-gradient(90deg, rgba(251, 113, 133, 0.28), transparent);
+  box-shadow: inset 4px 0 0 #dc2626;
 }
 
 .katilim-board-table tbody tr.tone-near {
   background: linear-gradient(90deg, rgba(251, 191, 36, 0.24), transparent);
 }
+
+.katilim-board-table tbody tr.tone-strong {
+  box-shadow: inset 4px 0 0 #15803d;
+}
+.katilim-board-table .katilim-eod { font-size: .9rem; font-weight: 800; }
+.katilim-board-table .katilim-hit { display: block; margin-top: .2rem; font-size: .78rem; font-weight: 600; }
 
 .katilim-board-table tbody tr.tone-neutral {
   background: rgba(255, 255, 255, 0.7);

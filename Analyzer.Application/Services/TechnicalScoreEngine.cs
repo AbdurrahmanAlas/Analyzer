@@ -61,6 +61,9 @@ public static class TechnicalScoreEngine
         var weeklyPerformance = CalculatePerformance(closes, 5);
         var dayPerformance = CalculatePerformance(closes, 1);
         var volumeChange = CalculateVolumeChange(prices, 20);
+        var stochasticRsi = CalculateStochasticRsi(closes, 14, 3);
+        var atrPercent = CalculateAtrPercent(prices, 14);
+        var obvTrend = CalculateObvTrend(prices, 20);
 
         var aboveEma50 = latest.Close > ema50;
         var aboveEma200 = latest.Close > ema200;
@@ -107,6 +110,9 @@ public static class TechnicalScoreEngine
                 score += 4;
                 reasons.Add("Hacim güçlü.");
             }
+            if (stochasticRsi >= 20m && stochasticRsi <= 80m) score += 2;
+            if (obvTrend > 0) { score += 2; reasons.Add("OBV para girişi fiyatı destekliyor."); }
+            if (atrPercent is > 0 and <= 8m) reasons.Add($"ATR oynaklığı kontrollü (%{atrPercent:N1}).");
 
             if (weeklyPerformance >= 0.5m && weeklyPerformance <= 4.0m)
             {
@@ -466,5 +472,39 @@ public static class TechnicalScoreEngine
         }
 
         return ((latestVolume - (decimal)averageVolume) / (decimal)averageVolume) * 100;
+    }
+
+    private static decimal CalculateStochasticRsi(IReadOnlyList<decimal> closes, int period, int smooth)
+    {
+        if (closes.Count < period + 2) return 50m;
+        var rsiValues = new List<decimal>();
+        for (var i = period; i < closes.Count; i++) rsiValues.Add(CalculateRsiWilder(closes.Take(i + 1).ToList(), period));
+        var window = rsiValues.TakeLast(Math.Min(period, rsiValues.Count)).ToList();
+        var min = window.Min(); var max = window.Max();
+        if (max == min) return 50m;
+        return ((rsiValues[^1] - min) / (max - min)) * 100m;
+    }
+
+    private static decimal CalculateAtrPercent(IReadOnlyList<StockPrice> prices, int period)
+    {
+        if (prices.Count < 2) return 0m;
+        var start = Math.Max(1, prices.Count - period);
+        var ranges = new List<decimal>();
+        for (var i = start; i < prices.Count; i++)
+        {
+            var p = prices[i]; var prev = prices[i - 1].Close;
+            ranges.Add(Math.Max(p.High - p.Low, Math.Max(Math.Abs(p.High - prev), Math.Abs(p.Low - prev))));
+        }
+        var close = prices[^1].Close;
+        return close == 0 ? 0 : ranges.Average() / close * 100m;
+    }
+
+    private static decimal CalculateObvTrend(IReadOnlyList<StockPrice> prices, int period)
+    {
+        if (prices.Count < period + 1) return 0m;
+        decimal obv = 0; var values = new List<decimal>();
+        for (var i = 1; i < prices.Count; i++) { obv += prices[i].Close > prices[i - 1].Close ? prices[i].Volume : prices[i].Close < prices[i - 1].Close ? -prices[i].Volume : 0; values.Add(obv); }
+        var recent = values.TakeLast(period).ToList();
+        return recent.Count < 2 ? 0 : recent[^1] - recent[0];
     }
 }

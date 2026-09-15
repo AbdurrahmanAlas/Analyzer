@@ -28,7 +28,7 @@ public static class LiveDashboardMapper
         // Bugünün tarihi eşleşse bile "today"e geri düşürme.
         var intradayPlanKinds = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "premarket", "plan10", "plan11", "plan12", "plan13", "plan15", "plan17", "plan18"
+            "premarket", "plan10", "plan11", "plan12", "plan13", "plan15", "plan16", "plan17", "plan18"
         };
         var kind = intradayPlanKinds.Contains(controlKind)
             ? controlKind.ToLowerInvariant()

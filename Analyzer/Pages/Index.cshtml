@@ -36,6 +36,7 @@
                 <option value="plan12" data-kind="plan12">12:00 planı</option>
                 <option value="plan13" data-kind="plan13">13:00 planı</option>
                 <option value="plan15" data-kind="plan15">15:00 planı</option>
+                <option value="plan16" data-kind="plan16">16:00 akşam hareket radarı</option>
                 <option value="plan17" data-kind="plan17">17:00 kapanış planı</option>
                 <option value="plan18" data-kind="plan18">18:00 kapanış özeti</option>
                 @foreach (var opt in Analyzer.Application.BistMarketHours.GetControlDateOptions())
@@ -117,6 +118,7 @@
                 <select class="form-select form-select-sm" asp-for="RecommendationFilter" id="recommendationFilterSelect">
                     <option value="">Özet · %10 / %2 / Güçlü Al / Al / Sat</option>
                     <option value="SurgeRadar">Kapanış +%3–%4 hareket radarı</option>
+                    <option value="ReboundRadar">Düşüşten toparlanma radarı</option>
                     <option value="RiskyBuy">Kapanış +%2 adayı</option>
                     <option value="StrongBuy">Güçlü Al</option>
                     <option value="Buy">Al</option>

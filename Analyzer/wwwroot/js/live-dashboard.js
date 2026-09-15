@@ -43,11 +43,12 @@
         plan12: { title: '12:00 planı', time: '12:00', note: 'İlk iki saatin fiyat/hacim, RSI ve momentum verisiyle ara değerlendirme.' },
         plan13: { title: '13:00 planı', time: '13:00', note: 'İlk yarı fiyat/hacim ve makro özetle kapanış planı.' },
         plan15: { title: '15:00 planı', time: '15:00', note: 'Öğle sonrası trend teyidiyle giriş/çıkış planı.' },
+        plan16: { title: '16:00 akşam hareket radarı', time: '16:00', note: '16:00’ya kadar fiyat, hacim ve momentum izlenir; kapanışa doğru hızlanabilecek hisseler için esnek AL / BEKLE / SAT değerlendirmesi.' },
         plan17: { title: '17:00 kapanış planı', time: '17:00', note: 'Yeni giriş değil; kapanış riski ve çıkış planı.' },
         plan18: { title: '18:00 kapanış özeti', time: '18:00', note: 'Seans kapanış özeti; yeni gün içi işlem önerilmez.' }
     };
     const isIntradayPlan = (kind = controlKind) => Object.prototype.hasOwnProperty.call(intradayPlanMeta, kind);
-    /** @type {'live'|'premarket'|'plan10'|'plan11'|'plan12'|'plan13'|'plan15'|'plan17'|'plan18'|'past'|'today'|'forward'} */
+    /** @type {'live'|'premarket'|'plan10'|'plan11'|'plan12'|'plan13'|'plan15'|'plan16'|'plan17'|'plan18'|'past'|'today'|'forward'} */
     let controlKind = 'today';
     /** yyyy-MM-dd */
     let selectedAsOf = '';
@@ -2138,6 +2139,16 @@
                     : 'Bu tarih için yüksek güven eşiğini geçen Al girişi yok. İşlem önermemek, zayıf tahmini Al diye göstermemekten daha güvenlidir.'}
             </div>` : '';
         const signalOf = (row) => {
+            // Gün içinde ekside olup kapanışa doğru toparlanma potansiyeli taşıyanlar.
+            if (selectedSignalFilter() === 'reboundradar') {
+                const pct = Number(getLiveQuoteDayChange(row) || 0);
+                const f = liveAdjustedEodForecast(row);
+                const high = Number(f?.high || 0);
+                if (pct <= -0.3 && high >= pct + 0.5) {
+                    return { text: `Toparlanma adayı · ${pct.toFixed(2)}% → kapanışta ${high.toFixed(2)}%`, badge: 'bg-success' };
+                }
+                return { text: 'Toparlanma teyidi yok', badge: 'bg-secondary' };
+            }
             if ((selectedSignalFilter() === 'surgeradar' || !selectedSignalFilter()) && row.tenPercentRadarCandidate) {
                 const radarScore = Number(row.tenPercentRadarScore || 0);
                 return {
@@ -2221,6 +2232,11 @@
                 : row.riskyBuyCandidate === true && (row.riskyBuyLabel || '').includes('+%2');
             if (filter === 'onepercent') return row.riskyBuyCandidate === true && (row.riskyBuyLabel || '').includes('+%1');
             if (filter === 'surgeradar') return row.tenPercentRadarCandidate === true;
+            if (filter === 'reboundradar') {
+                const pct = Number(getLiveQuoteDayChange(row) || 0);
+                const high = Number(liveAdjustedEodForecast(row)?.high || 0);
+                return pct <= -0.3 && high >= pct + 0.5;
+            }
             if (filter === 'hold') return decision === 'hold' || (!isLongSignal(row) && !isSellSignal(row));
             return decision === filter;
         };
